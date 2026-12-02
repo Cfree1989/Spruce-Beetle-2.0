@@ -117,18 +117,19 @@ namespace SpruceBeetle.Create
                 _buttonNote = null;
             }
 
+            Message = free.Count + " free";
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
                 free.Count + " free, " + used + " used. Next number is " + next.ToString("0") + ".");
         }
 
 
-        public void CommitClaim(List<double> indexes)
+        public string CommitClaim(List<double> indexes)
         {
             if (indexes == null || indexes.Count == 0)
             {
                 _buttonNote = "Nothing to claim.";
                 ExpireSolution(true);
-                return;
+                return _buttonNote;
             }
 
             int marked = 0;
@@ -142,18 +143,19 @@ namespace SpruceBeetle.Create
             }
 
             SaveCsv();
-            _buttonNote = "Claimed " + marked + " scrap(s). Free no longer includes them.";
+            _buttonNote = "Claimed " + marked + ". They left Free.";
             ExpireSolution(true);
+            return _buttonNote;
         }
 
 
-        public void ReleaseClaim(List<double> indexes)
+        public string ReleaseClaim(List<double> indexes)
         {
             if (indexes == null || indexes.Count == 0)
             {
                 _buttonNote = "Nothing to release.";
                 ExpireSolution(true);
-                return;
+                return _buttonNote;
             }
 
             int released = 0;
@@ -167,8 +169,9 @@ namespace SpruceBeetle.Create
             }
 
             SaveCsv();
-            _buttonNote = "Released " + released + " scrap(s) back to Free.";
+            _buttonNote = "Released " + released + " back to Free.";
             ExpireSolution(true);
+            return _buttonNote;
         }
 
 

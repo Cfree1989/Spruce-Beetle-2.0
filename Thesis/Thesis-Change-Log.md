@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-02 — fix: Claim Column buttons show the result
+
+- **Motivation:** The Claim and Release captions were cut off (`Cl...`, `R...`), and a click left no visible result.
+- **Files:** `Create/ClaimColumn_GH.cs`, `Create/StockBank_GH.cs`
+- **Before → after:** The two captions shared one short row. They are now full-width rows, Claim above Release, in black on white. A click writes the result under the component and on the Rhino command line (`Claimed 39. They left Free.`, `No packed scraps on Oc.`, or `No Stock Bank on the canvas.`). The bank’s own caption becomes `N free`.
+- **Result / observation:** The click was already marking scraps. The bank remark was the only trace, and it was easy to miss. Component-Reference does not need an update.
+- **Follow-ups:** Quit Rhino if the `.gha` is locked, rebuild, reopen.
+
 ### 2026-12-02 — fix: Claim Column breaks the stock-bank loop
 
 - **Motivation:** Wiring **Bond Column** `Oc` into **Stock Bank** **Claim** made Grasshopper report “Recursive data stream found, this component depends on itself.” **Free** feeds the packer, so that wire is a loop.

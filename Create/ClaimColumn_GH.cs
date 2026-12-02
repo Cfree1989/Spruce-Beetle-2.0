@@ -60,41 +60,48 @@ namespace SpruceBeetle.Create
 
             if (!string.IsNullOrEmpty(_note))
             {
+                Message = _note;
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _note);
                 _note = null;
             }
+            else
+            {
+                Message = _indexes.Count + " scraps";
+            }
 
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
-                _indexes.Count + " packed scrap(s) ready. Press Claim or Release.");
+                _indexes.Count + " packed scrap(s). Press Claim or Release.");
         }
 
 
         public void Commit()
         {
-            StockBank_GH bank = FindBank();
-            if (bank == null)
-            {
-                _note = "No Stock Bank on the canvas.";
-                ExpireSolution(true);
-                return;
-            }
-
-            List<double> copy = new List<double>(_indexes);
-            bank.CommitClaim(copy);
+            Report(FindBank(), true);
         }
 
 
         public void Release()
         {
-            StockBank_GH bank = FindBank();
-            if (bank == null)
-            {
-                _note = "No Stock Bank on the canvas.";
-                ExpireSolution(true);
-                return;
-            }
+            Report(FindBank(), false);
+        }
 
-            bank.ReleaseClaim(new List<double>(_indexes));
+
+        void Report(StockBank_GH bank, bool claim)
+        {
+            string note;
+            if (bank == null)
+                note = "No Stock Bank on the canvas.";
+            else if (_indexes.Count == 0)
+                note = "No packed scraps on Oc.";
+            else if (claim)
+                note = bank.CommitClaim(new List<double>(_indexes));
+            else
+                note = bank.ReleaseClaim(new List<double>(_indexes));
+
+            _note = note;
+            Message = note;
+            Rhino.RhinoApp.WriteLine("Claim Column: " + note);
+            ExpireSolution(true);
         }
 
 
@@ -154,15 +161,23 @@ namespace SpruceBeetle.Create
         {
             base.Layout();
             RectangleF bounds = Bounds;
-            bounds.Height += 22;
+            const float minWidth = 110f;
+            if (bounds.Width < minWidth)
+            {
+                float grow = minWidth - bounds.Width;
+                bounds.X -= grow / 2f;
+                bounds.Width = minWidth;
+            }
+
+            bounds.Height += 44;
             Bounds = bounds;
 
-            float gap = 2;
-            float height = 18;
-            float top = Bounds.Bottom - height - gap;
-            float width = (Bounds.Width - gap * 3) / 2f;
-            _claim = new RectangleF(Bounds.Left + gap, top, width, height);
-            _release = new RectangleF(_claim.Right + gap, top, width, height);
+            float gap = 3f;
+            float height = 18f;
+            float left = Bounds.Left + gap;
+            float width = Bounds.Width - gap * 2f;
+            _release = new RectangleF(left, Bounds.Bottom - height - gap, width, height);
+            _claim = new RectangleF(left, _release.Top - height - gap, width, height);
         }
 
 
@@ -179,7 +194,7 @@ namespace SpruceBeetle.Create
 
         static void DrawButton(Graphics graphics, RectangleF bounds, string text)
         {
-            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(bounds, bounds, GH_Palette.Black, text);
+            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(bounds, bounds, GH_Palette.White, text);
             capsule.Render(graphics, false, false, false);
             capsule.Dispose();
         }
