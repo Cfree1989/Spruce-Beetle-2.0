@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using GH_IO.Serialization;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Types;
+
+
+namespace SpruceBeetle.Create
+{
+    public class StockBank_GH : GH_Component
+    {
+        class Record
+        {
+            public double Index;
+            public double X;
+            public double Y;
+            public double Z;
+            public bool Used;
+        }
+
+        readonly List<Record> _records = new List<Record>();
+        string _file;
+        bool _loadedFile;
+        string _buttonNote;
+
+
+        public StockBank_GH()
+          : base("Stock Bank", "Bank",
+              "One list of scraps. Measure adds a board. Claim marks the packed column used. Free is what the next column can take.",
+              "Spruce Beetle", "     Create")
+        {
+        }
+
+
+        protected override void RegisterInputParams(GH_InputParamManager pManager)
+        {
+            pManager.AddGenericParameter("Add", "A", "Offcut just accepted by Measure. Stored under the number written on the board.", GH_ParamAccess.item);
+            pManager.AddGenericParameter("Seed", "S", "Existing stock, usually from CSV to Offcut. Loaded once into an empty bank. Already-known numbers are left alone.", GH_ParamAccess.list);
+            pManager.AddTextParameter("File", "F", "Optional CSV. Rows are index;x;y;z;used. The bank writes this file when it changes and reads it when the bank is empty.", GH_ParamAccess.item);
+
+            for (int i = 0; i < pManager.ParamCount; i++)
+            {
+                pManager[i].Optional = true;
+                pManager[i].WireDisplay = GH_ParamWireDisplay.faint;
+            }
+        }
+
+
+        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
+        {
+            pManager.AddGenericParameter("Free", "F", "Scraps no column has claimed. Feed this to the packer.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Next", "N", "The number to write on the next board.", GH_ParamAccess.item);
+
+            for (int i = 0; i < pManager.ParamCount; i++)
+                pManager[i].WireDisplay = GH_ParamWireDisplay.faint;
+        }
+
+
+        protected override void SolveInstance(IGH_DataAccess DA)
+        {
+            string path = null;
+            DA.GetData(2, ref path);
+            _file = string.IsNullOrWhiteSpace(path) ? null : path;
+
+            if (_records.Count == 0 && !_loadedFile && _file != null && File.Exists(_file))
+            {
+                LoadCsv(_file);
+                _loadedFile = true;
+            }
+
+            List<object> seed = new List<object>();
+            if (DA.GetDataList(1, seed))
+            {
+                for (int i = 0; i < seed.Count; i++)
+                {
+                    Offcut offcut = Unwrap(seed[i]);
+                    if (offcut == null)
+                        continue;
+                    if (Find(offcut.Index) == null)
+                    {
+                        _records.Add(Copy(offcut, false));
+                        SaveCsv();
+                    }
+                }
+            }
+
+            object added = null;
+            if (DA.GetData(0, ref added))
+            {
+                Offcut offcut = Unwrap(added);
+                if (offcut != null)
+                    Upsert(offcut);
+            }
+
+            List<Offcut_GH> free = new List<Offcut_GH>();
+            int used = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (_records[i].Used)
+                {
+                    used++;
+                    continue;
+                }
+
+                free.Add(new Offcut_GH(ToOffcut(_records[i])));
+            }
+
+            double next = NextIndex();
+            DA.SetDataList(0, free);
+            DA.SetData(1, next);
+
+            if (!string.IsNullOrEmpty(_buttonNote))
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _buttonNote);
+                _buttonNote = null;
+            }
+
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
+                free.Count + " free, " + used + " used. Next number is " + next.ToString("0") + ".");
+        }
+
+
+        public void CommitClaim(List<double> indexes)
+        {
+            if (indexes == null || indexes.Count == 0)
+            {
+                _buttonNote = "Nothing to claim.";
+                ExpireSolution(true);
+                return;
+            }
+
+            int marked = 0;
+            for (int i = 0; i < indexes.Count; i++)
+            {
+                Record record = Find(indexes[i]);
+                if (record == null || record.Used)
+                    continue;
+                record.Used = true;
+                marked++;
+            }
+
+            SaveCsv();
+            _buttonNote = "Claimed " + marked + " scrap(s). Free no longer includes them.";
+            ExpireSolution(true);
+        }
+
+
+        public void ReleaseClaim(List<double> indexes)
+        {
+            if (indexes == null || indexes.Count == 0)
+            {
+                _buttonNote = "Nothing to release.";
+                ExpireSolution(true);
+                return;
+            }
+
+            int released = 0;
+            for (int i = 0; i < indexes.Count; i++)
+            {
+                Record record = Find(indexes[i]);
+                if (record == null || !record.Used)
+                    continue;
+                record.Used = false;
+                released++;
+            }
+
+            SaveCsv();
+            _buttonNote = "Released " + released + " scrap(s) back to Free.";
+            ExpireSolution(true);
+        }
+
+
+        public override bool Write(GH_IWriter writer)
+        {
+            writer.SetInt32("BankCount", _records.Count);
+            for (int i = 0; i < _records.Count; i++)
+            {
+                writer.SetDouble("I" + i, _records[i].Index);
+                writer.SetDouble("X" + i, _records[i].X);
+                writer.SetDouble("Y" + i, _records[i].Y);
+                writer.SetDouble("Z" + i, _records[i].Z);
+                writer.SetBoolean("U" + i, _records[i].Used);
+            }
+
+            return base.Write(writer);
+        }
+
+
+        public override bool Read(GH_IReader reader)
+        {
+            _records.Clear();
+            int count = 0;
+            reader.TryGetInt32("BankCount", ref count);
+            for (int i = 0; i < count; i++)
+            {
+                Record record = new Record();
+                reader.TryGetDouble("I" + i, ref record.Index);
+                reader.TryGetDouble("X" + i, ref record.X);
+                reader.TryGetDouble("Y" + i, ref record.Y);
+                reader.TryGetDouble("Z" + i, ref record.Z);
+                reader.TryGetBoolean("U" + i, ref record.Used);
+                _records.Add(record);
+            }
+
+            _loadedFile = count > 0;
+            return base.Read(reader);
+        }
+
+
+        void Upsert(Offcut offcut)
+        {
+            Record record = Find(offcut.Index);
+            if (record == null)
+            {
+                _records.Add(Copy(offcut, false));
+                SaveCsv();
+                return;
+            }
+
+            if (record.X == offcut.X && record.Y == offcut.Y && record.Z == offcut.Z)
+                return;
+
+            record.X = offcut.X;
+            record.Y = offcut.Y;
+            record.Z = offcut.Z;
+            SaveCsv();
+        }
+
+
+        Record Find(double index)
+        {
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (Math.Abs(_records[i].Index - index) < 0.001)
+                    return _records[i];
+            }
+
+            return null;
+        }
+
+
+        public double PeekNext()
+        {
+            return NextIndex();
+        }
+
+
+        double NextIndex()
+        {
+            double max = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (_records[i].Index > max)
+                    max = _records[i].Index;
+            }
+
+            return max + 1;
+        }
+
+
+        static Record Copy(Offcut offcut, bool used)
+        {
+            return new Record
+            {
+                Index = offcut.Index,
+                X = offcut.X,
+                Y = offcut.Y,
+                Z = offcut.Z,
+                Used = used
+            };
+        }
+
+
+        static Offcut ToOffcut(Record record)
+        {
+            return new Offcut(record.Index, record.X, record.Y, record.Z);
+        }
+
+
+        static Offcut Unwrap(object raw)
+        {
+            if (raw == null)
+                return null;
+            if (raw is GH_ObjectWrapper wrapper)
+                raw = wrapper.Value;
+            if (raw is Offcut_GH goo)
+                return goo.Value;
+            return raw as Offcut;
+        }
+
+
+        void LoadCsv(string path)
+        {
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path);
+            }
+            catch (Exception ex)
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Could not read the bank file. " + ex.Message);
+                return;
+            }
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0)
+                    continue;
+
+                string[] parts = line.Split(';');
+                if (parts.Length < 4)
+                    continue;
+
+                double index, x, y, z;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out index))
+                    continue;
+                if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out x))
+                    continue;
+                if (!double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out y))
+                    continue;
+                if (!double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+                    continue;
+
+                bool used = false;
+                if (parts.Length > 4)
+                    used = parts[4].Trim() == "1";
+
+                if (Find(index) == null)
+                    _records.Add(new Record { Index = index, X = x, Y = y, Z = z, Used = used });
+            }
+        }
+
+
+        void SaveCsv()
+        {
+            if (string.IsNullOrEmpty(_file))
+                return;
+
+            try
+            {
+                string directory = Path.GetDirectoryName(_file);
+                if (!string.IsNullOrEmpty(directory))
+                    Directory.CreateDirectory(directory);
+
+                List<string> lines = new List<string>();
+                for (int i = 0; i < _records.Count; i++)
+                {
+                    Record record = _records[i];
+                    lines.Add(string.Format(CultureInfo.InvariantCulture, "{0};{1};{2};{3};{4}",
+                        record.Index, record.X, record.Y, record.Z, record.Used ? 1 : 0));
+                }
+
+                File.WriteAllLines(_file, lines);
+            }
+            catch (Exception ex)
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Could not write the bank file. " + ex.Message);
+            }
+        }
+
+
+        public override GH_Exposure Exposure => GH_Exposure.primary;
+
+        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_CSVOffcut;
+
+        public override Guid ComponentGuid => new Guid("7B2E9C14-5A61-4D38-9F07-2C8A6E1B4D50");
+    }
+}

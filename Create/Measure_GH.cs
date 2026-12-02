@@ -1,0 +1,630 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+using AForge.Video;
+using AForge.Video.DirectShow;
+using Grasshopper.GUI;
+using Grasshopper.GUI.Canvas;
+using Grasshopper.Kernel;
+using Grasshopper.Kernel.Attributes;
+
+
+namespace SpruceBeetle.Create
+{
+    public class Measure_GH : GH_Component
+    {
+        MeasureWindow _window;
+        Offcut _accepted;
+        double _square = 16;
+        double _thickness = 1.5;
+        double _next = 1;
+        string _readout = "Open the camera, butt a board into the corner, then Accept.";
+
+
+        public Measure_GH()
+          : base("Measure", "Measure",
+              "Photograph a board butted into the framing square. Accept writes one Offcut under the number shown.",
+              "Spruce Beetle", "     Create")
+        {
+        }
+
+
+        public override void CreateAttributes()
+        {
+            m_attributes = new MeasureAttributes(this);
+        }
+
+
+        public double SquareInches => _square;
+        public double Thickness => _thickness;
+        public string Readout => _readout;
+
+
+        public double DisplayNext()
+        {
+            if (Params != null && Params.Input.Count > 2 && Params.Input[2].SourceCount > 0)
+                return _next;
+
+            StockBank_GH bank = FindBank();
+            if (bank != null)
+                return bank.PeekNext();
+
+            return _next;
+        }
+
+
+        StockBank_GH FindBank()
+        {
+            GH_Document document = OnPingDocument();
+            if (document == null)
+                return null;
+
+            StockBank_GH found = null;
+            for (int i = 0; i < document.ObjectCount; i++)
+            {
+                StockBank_GH bank = document.Objects[i] as StockBank_GH;
+                if (bank == null)
+                    continue;
+                if (found != null)
+                    return found;
+                found = bank;
+            }
+
+            return found;
+        }
+
+
+        protected override void RegisterInputParams(GH_InputParamManager pManager)
+        {
+            pManager.AddNumberParameter("Square", "Sq", "Inches of the long leg that are visible, from the corner to the last mark in the frame. Set once and check it against a taped board.", GH_ParamAccess.item, 16);
+            pManager.AddNumberParameter("Thickness", "T", "Thickness of the pile in front of the camera. A top-down photo cannot see this.", GH_ParamAccess.item, 1.5);
+            pManager.AddNumberParameter("Next", "N", "Optional. Leave unwired and the window reads Next from the Stock Bank on the canvas. Wire a number only to override it.", GH_ParamAccess.item, 1);
+            pManager[2].Optional = true;
+
+            for (int i = 0; i < pManager.ParamCount; i++)
+                pManager[i].WireDisplay = GH_ParamWireDisplay.faint;
+        }
+
+
+        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
+        {
+            pManager.AddGenericParameter("Offcut", "Oc", "The board last accepted. Wire this to Stock Bank Add.", GH_ParamAccess.item);
+            pManager[0].WireDisplay = GH_ParamWireDisplay.faint;
+        }
+
+
+        protected override void SolveInstance(IGH_DataAccess DA)
+        {
+            double square = 16;
+            double thickness = 1.5;
+            double next = 1;
+            DA.GetData(0, ref square);
+            DA.GetData(1, ref thickness);
+            DA.GetData(2, ref next);
+
+            _square = square;
+            _thickness = thickness;
+            _next = next;
+
+            if (_window != null && !_window.IsDisposed)
+                _window.PullFromComponent();
+
+            if (_accepted == null)
+            {
+                AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _readout);
+                return;
+            }
+
+            DA.SetData(0, new Offcut_GH(_accepted));
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
+                "Accepted " + _accepted.Index.ToString("0")
+                + " at " + _accepted.X.ToString("0.00")
+                + " x " + _accepted.Y.ToString("0.00")
+                + " x " + _accepted.Z.ToString("0.00") + " in. Wire Oc to Bank Add.");
+        }
+
+
+        public void OpenWindow()
+        {
+            if (_window == null || _window.IsDisposed)
+                _window = new MeasureWindow(this);
+
+            _window.PullFromComponent();
+            _window.Show();
+            _window.BringToFront();
+        }
+
+
+        public void AcceptMeasurement(double planA, double planB)
+        {
+            if (_thickness <= 0)
+            {
+                _readout = "Set Thickness to the pile in front of the camera.";
+                ExpireSolution(true);
+                return;
+            }
+
+            if (planA <= 0 || planB <= 0)
+            {
+                _readout = "The board has no size yet.";
+                ExpireSolution(true);
+                return;
+            }
+
+            double width = Math.Min(planA, planB);
+            double length = Math.Max(planA, planB);
+            double index = DisplayNext();
+            _accepted = new Offcut(index, _thickness, width, length);
+            _readout = "Accepted scrap " + index.ToString("0") + ".";
+            ExpireSolution(true);
+        }
+
+
+        public void SetReadout(string text)
+        {
+            _readout = text;
+        }
+
+
+        public override void RemovedFromDocument(GH_Document document)
+        {
+            if (_window != null && !_window.IsDisposed)
+                _window.Close();
+            base.RemovedFromDocument(document);
+        }
+
+
+        public override GH_Exposure Exposure => GH_Exposure.primary;
+
+        protected override Bitmap Icon => Properties.Resources._24x24_ConstructOffcut;
+
+        public override Guid ComponentGuid => new Guid("3F8A1D62-C047-4E95-B17A-6D2E90C5A8B4");
+    }
+
+
+    public class MeasureAttributes : GH_ComponentAttributes
+    {
+        RectangleF _open;
+
+
+        public MeasureAttributes(Measure_GH owner) : base(owner)
+        {
+        }
+
+
+        protected override void Layout()
+        {
+            base.Layout();
+            RectangleF bounds = Bounds;
+            bounds.Height += 22;
+            Bounds = bounds;
+            _open = new RectangleF(Bounds.Left + 2, Bounds.Bottom - 20, Bounds.Width - 4, 18);
+        }
+
+
+        protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
+        {
+            base.Render(canvas, graphics, channel);
+            if (channel != GH_CanvasChannel.Objects)
+                return;
+
+            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(_open, _open, GH_Palette.Black, "Open");
+            capsule.Render(graphics, false, false, false);
+            capsule.Dispose();
+        }
+
+
+        public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button == MouseButtons.Left && _open.Contains(e.CanvasLocation))
+            {
+                ((Measure_GH)Owner).OpenWindow();
+                return GH_ObjectResponse.Handled;
+            }
+
+            return base.RespondToMouseDown(sender, e);
+        }
+    }
+
+
+    public class MeasureWindow : Form
+    {
+        readonly Measure_GH _component;
+        readonly PictureBox _picture;
+        readonly ComboBox _cameras;
+        readonly Label _numbers;
+        readonly Label _status;
+        readonly Timer _timer;
+        VideoCaptureDevice _camera;
+        Bitmap _frame;
+        PointF[] _corners;
+        double _inchesPerPixel;
+        int _drag = -1;
+        bool _holdCorners;
+
+
+        public MeasureWindow(Measure_GH component)
+        {
+            _component = component;
+            Text = "Measure";
+            Width = 960;
+            Height = 720;
+            StartPosition = FormStartPosition.CenterScreen;
+
+            _picture = new PictureBox();
+            _picture.Dock = DockStyle.Fill;
+            _picture.BackColor = Color.Black;
+            _picture.SizeMode = PictureBoxSizeMode.Zoom;
+            _picture.MouseDown += OnPictureDown;
+            _picture.MouseMove += OnPictureMove;
+            _picture.MouseUp += OnPictureUp;
+            _picture.Paint += OnPicturePaint;
+
+            Panel bar = new Panel();
+            bar.Dock = DockStyle.Bottom;
+            bar.Height = 92;
+
+            _cameras = new ComboBox();
+            _cameras.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cameras.Left = 8;
+            _cameras.Top = 8;
+            _cameras.Width = 280;
+            _cameras.SelectedIndexChanged += OnCameraChanged;
+
+            Button photo = new Button();
+            photo.Text = "Open photo";
+            photo.Left = 296;
+            photo.Top = 7;
+            photo.Width = 100;
+            photo.Click += OnOpenPhoto;
+
+            Button reset = new Button();
+            reset.Text = "Detect";
+            reset.Left = 404;
+            reset.Top = 7;
+            reset.Width = 80;
+            reset.Click += delegate { _holdCorners = false; MeasureFrame(); };
+
+            Button accept = new Button();
+            accept.Text = "Accept";
+            accept.Left = 820;
+            accept.Top = 7;
+            accept.Width = 110;
+            accept.Height = 32;
+            accept.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            accept.Click += OnAccept;
+
+            _numbers = new Label();
+            _numbers.Left = 8;
+            _numbers.Top = 40;
+            _numbers.Width = 760;
+            _numbers.Height = 22;
+            _numbers.Font = new Font(Font.FontFamily, 11f, FontStyle.Bold);
+
+            _status = new Label();
+            _status.Left = 8;
+            _status.Top = 64;
+            _status.Width = 900;
+            _status.Height = 22;
+
+            bar.Controls.Add(_cameras);
+            bar.Controls.Add(photo);
+            bar.Controls.Add(reset);
+            bar.Controls.Add(accept);
+            bar.Controls.Add(_numbers);
+            bar.Controls.Add(_status);
+
+            Controls.Add(_picture);
+            Controls.Add(bar);
+
+            FillCameras();
+
+            _timer = new Timer();
+            _timer.Interval = 250;
+            _timer.Tick += delegate { MeasureFrame(); };
+            _timer.Start();
+        }
+
+
+        public void PullFromComponent()
+        {
+            if (IsDisposed)
+                return;
+            ShowNumbers(null);
+        }
+
+
+        void FillCameras()
+        {
+            _cameras.Items.Clear();
+            try
+            {
+                FilterInfoCollection devices = new FilterInfoCollection(FilterCategory.VideoInputDevice);
+                for (int i = 0; i < devices.Count; i++)
+                    _cameras.Items.Add(devices[i]);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "No camera list. " + ex.Message;
+            }
+
+            if (_cameras.Items.Count > 0)
+                _cameras.SelectedIndex = 0;
+            else
+                _status.Text = "No camera found. Use Open photo.";
+        }
+
+
+        void OnCameraChanged(object sender, EventArgs e)
+        {
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (device == null)
+                return;
+
+            StopCamera();
+            _holdCorners = false;
+            _camera = new VideoCaptureDevice(device.MonikerString);
+            _camera.NewFrame += OnNewFrame;
+            _camera.Start();
+        }
+
+
+        void OnNewFrame(object sender, NewFrameEventArgs e)
+        {
+            Bitmap copy = (Bitmap)e.Frame.Clone();
+            if (IsDisposed)
+            {
+                copy.Dispose();
+                return;
+            }
+
+            BeginInvoke(new Action(delegate
+            {
+                Bitmap previous = _frame;
+                _frame = copy;
+                if (previous != null)
+                    previous.Dispose();
+                _picture.Invalidate();
+            }));
+        }
+
+
+        void OnOpenPhoto(object sender, EventArgs e)
+        {
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.tif";
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                StopCamera();
+                _holdCorners = false;
+                Bitmap previous = _frame;
+                _frame = new Bitmap(dialog.FileName);
+                if (previous != null)
+                    previous.Dispose();
+                MeasureFrame();
+                _picture.Invalidate();
+            }
+        }
+
+
+        void MeasureFrame()
+        {
+            Bitmap shot = null;
+            if (_frame != null)
+                shot = (Bitmap)_frame.Clone();
+
+            if (shot == null || _holdCorners)
+            {
+                if (shot != null)
+                    shot.Dispose();
+                ShowNumbers(null);
+                return;
+            }
+
+            BoardMeasure measured = BoardMeasure.FromBitmap(shot, _component.SquareInches);
+            shot.Dispose();
+            _status.Text = measured.Message;
+            if (!measured.Ok)
+            {
+                _corners = null;
+                _picture.Invalidate();
+                ShowNumbers(null);
+                return;
+            }
+
+            _corners = measured.Corners;
+            _inchesPerPixel = measured.InchesPerPixel;
+            ShowNumbers(measured);
+            _picture.Invalidate();
+        }
+
+
+        void ShowNumbers(BoardMeasure measured)
+        {
+            string size = "no board";
+            if (_corners != null && _inchesPerPixel > 0)
+            {
+                double a;
+                double b;
+                BoardMeasure.PlanSize(_corners, _inchesPerPixel, out a, out b);
+                size = Math.Min(a, b).ToString("0.00") + " in by " + Math.Max(a, b).ToString("0.00") + " in";
+            }
+            else if (measured != null && measured.Ok)
+            {
+                size = Math.Min(measured.PlanWidth, measured.PlanHeight).ToString("0.00")
+                    + " in by "
+                    + Math.Max(measured.PlanWidth, measured.PlanHeight).ToString("0.00")
+                    + " in";
+            }
+
+            _numbers.Text = "Write  " + _component.DisplayNext().ToString("0")
+                + "     thickness " + _component.Thickness.ToString("0.###")
+                + "     " + size;
+        }
+
+
+        void OnAccept(object sender, EventArgs e)
+        {
+            if (_corners == null || _inchesPerPixel <= 0)
+            {
+                _status.Text = "Nothing to accept yet.";
+                return;
+            }
+
+            double a;
+            double b;
+            BoardMeasure.PlanSize(_corners, _inchesPerPixel, out a, out b);
+            double shown = _component.DisplayNext();
+            _component.AcceptMeasurement(a, b);
+            _status.Text = "Accepted scrap " + shown.ToString("0") + ". The bank takes it on Add.";
+        }
+
+
+        void OnPictureDown(object sender, MouseEventArgs e)
+        {
+            if (_corners == null || e.Button != MouseButtons.Left)
+                return;
+
+            PointF image = ToImage(e.Location);
+            int hit = -1;
+            double best = 18 * 18;
+            for (int i = 0; i < 4; i++)
+            {
+                double dx = _corners[i].X - image.X;
+                double dy = _corners[i].Y - image.Y;
+                double d = dx * dx + dy * dy;
+                if (d < best)
+                {
+                    best = d;
+                    hit = i;
+                }
+            }
+
+            if (hit >= 0)
+            {
+                _drag = hit;
+                _holdCorners = true;
+            }
+        }
+
+
+        void OnPictureMove(object sender, MouseEventArgs e)
+        {
+            if (_drag < 0)
+                return;
+            _corners[_drag] = ToImage(e.Location);
+            ShowNumbers(null);
+            _picture.Invalidate();
+        }
+
+
+        void OnPictureUp(object sender, MouseEventArgs e)
+        {
+            _drag = -1;
+        }
+
+
+        void OnPicturePaint(object sender, PaintEventArgs e)
+        {
+            if (_frame == null)
+                return;
+
+            e.Graphics.DrawImage(_frame, ImageDest(_frame.Width, _frame.Height));
+            if (_corners == null)
+                return;
+
+            Point[] pts = new Point[4];
+            for (int i = 0; i < 4; i++)
+                pts[i] = ToControl(_corners[i]);
+
+            using (Pen pen = new Pen(Color.Lime, 2))
+            {
+                e.Graphics.DrawPolygon(pen, pts);
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                e.Graphics.FillEllipse(Brushes.Lime, pts[i].X - 5, pts[i].Y - 5, 10, 10);
+            }
+        }
+
+
+        Rectangle ImageDest(int imageWidth, int imageHeight)
+        {
+            float ir = imageWidth / (float)imageHeight;
+            float cr = _picture.Width / (float)Math.Max(1, _picture.Height);
+            int dw;
+            int dh;
+            int ox;
+            int oy;
+            if (cr > ir)
+            {
+                dh = _picture.Height;
+                dw = (int)(dh * ir);
+                ox = (_picture.Width - dw) / 2;
+                oy = 0;
+            }
+            else
+            {
+                dw = _picture.Width;
+                dh = (int)(dw / ir);
+                ox = 0;
+                oy = (_picture.Height - dh) / 2;
+            }
+
+            return new Rectangle(ox, oy, dw, dh);
+        }
+
+
+        PointF ToImage(Point control)
+        {
+            if (_frame == null)
+                return new PointF(control.X, control.Y);
+
+            Rectangle dest = ImageDest(_frame.Width, _frame.Height);
+            float x = (control.X - dest.X) / (float)dest.Width * _frame.Width;
+            float y = (control.Y - dest.Y) / (float)dest.Height * _frame.Height;
+            return new PointF(x, y);
+        }
+
+
+        Point ToControl(PointF image)
+        {
+            if (_frame == null)
+                return Point.Round(image);
+
+            Rectangle dest = ImageDest(_frame.Width, _frame.Height);
+            int x = dest.X + (int)(image.X / _frame.Width * dest.Width);
+            int y = dest.Y + (int)(image.Y / _frame.Height * dest.Height);
+            return new Point(x, y);
+        }
+
+
+        void StopCamera()
+        {
+            if (_camera == null)
+                return;
+
+            _camera.NewFrame -= OnNewFrame;
+            if (_camera.IsRunning)
+            {
+                _camera.SignalToStop();
+                _camera.WaitForStop();
+            }
+
+            _camera = null;
+        }
+
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _timer.Stop();
+            StopCamera();
+            if (_frame != null)
+                _frame.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+}

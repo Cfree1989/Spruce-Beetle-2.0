@@ -50,6 +50,38 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-02 — fix: Claim Column breaks the stock-bank loop
+
+- **Motivation:** Wiring **Bond Column** `Oc` into **Stock Bank** **Claim** made Grasshopper report “Recursive data stream found, this component depends on itself.” **Free** feeds the packer, so that wire is a loop.
+- **Files:** `Create/StockBank_GH.cs`, `Create/ClaimColumn_GH.cs`, `Documentation/Stock-Bank.md`, `Documentation/Component-Reference.md`
+- **Before → after:** **Claim** was an input on **Stock Bank**, with Claim and Release buttons on that component. The input is gone. **Claim Column** (`Claim`) takes the packed `Oc` and has the two buttons. It writes into the **Stock Bank** on the canvas and has no output wire.
+- **Result / observation:** A Debug build succeeded. The orange Bond Column lines on the canvas (“39 of 88 packed”, “3 separate groups”) are the packer talking about that column. They are not the loop.
+- **Follow-ups:** Quit Rhino, rebuild, reopen. Delete the extra **Stock Bank**. Wire **Bond Column** `Oc` to **Claim Column**, not back to the bank. Press **Claim** on **Claim Column**. Component-Reference lists the new component.
+
+### 2026-12-02 — docs: Label Offcut Numbers sits between Bond and Dowel
+
+- **Motivation:** The working canvas always cuts the scrap number before the dowels. The stock-bank note had skipped that component.
+- **Files:** `Documentation/Stock-Bank.md`
+- **Before → after:** **Bond Column** `Oc` went straight to **Dowel Column**. It now goes to **Label Offcut Numbers**, and that labeled `Oc` goes to **Dowel Column**. **Claim** stays on the **Bond Column** `Oc`, so the letter cut does not have to finish before a scrap number can be marked used.
+- **Result / observation:** The ink on the board, the cut digit, and the bank index are the same integer. Component-Reference does not need an update. **Label Offcut Numbers** is unchanged.
+- **Follow-ups:** None.
+
+### 2026-12-02 — feature: Stock Bank and Measure
+
+- **Motivation:** Measuring each board and merging leftover lists is the slow step. The photo stand is the scale. The canvas for one doweled column should be the bank, Bond Column, and Dowel Column.
+- **Files:** `Create/StockBank_GH.cs`, `Create/Measure_GH.cs`, `Create/BoardMeasure.cs`, `SpruceBeetle.csproj`, `Documentation/Stock-Bank.md`, `Documentation/Component-Reference.md`, `Documentation/README.md`
+- **Before → after:** Stock was a CSV wired through **CSV to Offcut**, and leftovers were a merge into **Remaining Offcuts**. **Stock Bank** (`Bank`) now keeps every scrap in the Grasshopper file. **Free** feeds the packer. **Add** takes the accepted board. The **Claim** button marks the packed `Oc` used, and **Release** puts those numbers back. **Measure** (`Measure`) opens a camera window, reads the long leg of the square, finds the pale board, and sends one Offcut to **Add**. The window shows the bank’s next scrap number. **Next** can be wired to override it. A still photo works from **Open photo**. Webcam capture uses AForge.Video.DirectShow, copied next to the `.gha` on build.
+- **Result / observation:** A Debug build succeeded. On the dark-floor photo, with Square set to 18, the finder reported about 12.6 by 3.4 inches. The face of that board is in the neighborhood of a 2×4, and the picture is still tilted, so the taped-board check in the note still matters. Dragging a corner is there for a streak or a dark edge. Component-Reference lists both components.
+- **Follow-ups:** Quit Rhino, rebuild, reopen, and accept one taped board into an empty bank before packing. Confirm `AForge.Video.dll` and `AForge.Video.DirectShow.dll` sit next to `SpruceBeetle.gha`.
+
+### 2026-12-02 — docs: Stock bank build list
+
+- **Motivation:** The photo stand and the live bank need a build list that names only the components that do not exist yet.
+- **Files:** `Documentation/Stock-Bank.md`
+- **Before → after:** The note described the session and the canvas. It now lists two components to build. **Stock Bank** (`Bank`) has Add, Seed, Claim, Free, and Next. **Measure** (`Measure`) has Square, Thickness, Next, and Offcut, plus the camera window. **CSV to Offcut**, **Bin Packing EB-AFIT**, **Used Offcuts**, and **Label Offcut Numbers** stay as they are. Component-Reference does not need an update until those two components exist.
+- **Result / observation:** Seed is how the scraps already in the column CSVs enter the bank once. After that, photos add rows and packed `Oc` claims them.
+- **Follow-ups:** Build **Stock Bank** first so a seeded list can pack a column. Add the camera window once Next and Add stay on the same scrap number.
+
 ### 2026-11-23 — docs: Photo stand and stock bank written up
 
 - **Motivation:** Measuring each board and merging new scraps into old unused lists is the slow step. Cutting and stacking a second column already dropped to about two hours. The next build is a photo stand and one stock bank that both the camera and the columns update.

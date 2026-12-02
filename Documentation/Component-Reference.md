@@ -248,6 +248,68 @@ Re-wire old canvases: the former `D` (dots) pin is gone; use `Oc` / `C`.
 
 ---
 
+### Stock Bank (`Bank`)
+
+**What it does:** Holds every scrap in the Grasshopper file. **Free** is the stock for the next column. **Measure** adds a board on **Add**. The **Claim** button marks the packed `Oc` on **Claim** as used, so the column you are looking at does not disappear until you press it. **Release** puts those numbers back. The record is saved in the Grasshopper file. If **File** is set, the same record is written as `index;x;y;z;used` (`used` is `1` or `0`). An empty bank reads that file on the first solve.
+
+**Seed** inserts scraps that are not in the bank yet. Use it once for the pile already on the floor. Numbers already stored are left alone, including ones already claimed.
+
+**Inputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Add | A | Offcut | Item | The Offcut last accepted by **Measure**. Optional. |
+| Seed | S | Offcut | List | Existing stock, usually from **CSV to Offcut**. Optional. |
+| Claim | C | Offcut | List | Packed `Oc` for the column on screen. Optional until you press **Claim**. |
+| File | F | Text | Item | Optional CSV path. |
+
+**Outputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Free | F | Offcut | List | Scraps no column has claimed. `X` is thickness, `Y` is the shorter face edge, `Z` is the longer one. |
+| Next | N | Number | Item | The number to write on the next board. |
+
+The bank has no **Claim** input. Wiring packed `Oc` back into the same bank is a loop, and Grasshopper stops the solve. Use **Claim Column** instead.
+
+---
+
+### Claim Column (`Claim`)
+
+**What it does:** Reads the packed `Oc` from **Bond Column**. **Claim** marks those scrap numbers used in the **Stock Bank** on the canvas. **Release** puts them back. There is no output, so the wire does not run back into the bank.
+
+**Inputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Offcuts | Oc | Offcut | List | Packed `Oc` from **Bond Column**, the same list that also feeds **Label Offcut Numbers**. |
+
+---
+
+### Measure (`Measure`)
+
+**What it does:** Opens a camera window. Butt the board into the corner of the framing square, on a dark floor, with the camera straight above. The window reads **Next** from the **Stock Bank** on the canvas unless **Next** is wired. Accept sends one Offcut to **Add**. The number on the board and the Offcut index are that same integer. Drag a green corner if the outline sits on a split or a dark edge, then Accept. **Detect** lets go of the corners and finds the board again.
+
+**Square** is the length, in inches, of the long leg from the corner to the last mark visible in the frame. Check it once against a board you have already taped. **Thickness** is the pile in front of the camera.
+
+The window can open a still photo instead of a camera. **Open photo** uses the same measurement.
+
+**Inputs**
+
+| Name | Nick | Type | Access | Default | Description |
+| --- | --- | --- | --- | --- | --- |
+| Square | Sq | Number | Item | `16` | Inches of the long leg visible in the frame. |
+| Thickness | T | Number | Item | `1.5` | Pile thickness. The photo cannot see this. |
+| Next | N | Number | Item | `1` | Optional override. Unwired, the window uses **Stock Bank** **Next**. |
+
+**Outputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Offcut | Oc | Offcut | Item | The board last accepted. Wire to **Stock Bank** **Add**. |
+
+---
+
 ### Remaining Offcuts (`Remain`)
 
 **What it does:** Removes scraps that were already placed in earlier columns. Match is by scrap number (CSV column 1). The pieces that remain are the stock for the next column.
