@@ -86,6 +86,8 @@ Box 24×24×96 ─────────────────────�
 
 Each column gets its own **Hold Stock**. **Take** copies the free scraps into that hold. After that, a new CSV on **Seed** and a claim on another column leave this column’s pack alone. Press **Take** on the next column only when you want it to pick up the leftovers.
 
+The line under **Hold Stock** stays **Ready** while any of those scraps are still free, and switches to **Claimed** once the bank has marked all of them used. It stays on **Claimed** until **Take**. A second **Claim** on that same column does not take a new pack.
+
 **Undo** on **Claim Column** puts back the last click, then the one before it. You do not delete the bank. **Release** still only returns the scraps on that column’s `Oc` wire.
 
 **Measure** does not need a wire for the scrap number. The window reads **Next** from the **Stock Bank** on the canvas. **Square** is the visible length of the long leg. **Thickness** is the pile in front of the camera.

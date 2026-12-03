@@ -30,7 +30,7 @@ namespace SpruceBeetle.Create
 
         public HoldStock_GH()
           : base("Hold Stock", "Hold",
-              "Freezes the scrap list for one column. Take copies the current Free list. Later changes to the bank leave this column alone.",
+              "Freezes the scrap list for one column. The message stays Ready until every held scrap is claimed, then Claimed. Take copies the current Free list and returns the message to Ready.",
               "Spruce Beetle", "     Create")
         {
         }
@@ -72,16 +72,67 @@ namespace SpruceBeetle.Create
 
             DA.SetDataList(0, output);
 
+            Message = StandingMessage();
             if (!string.IsNullOrEmpty(_note))
             {
-                Message = _note;
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _note);
                 _note = null;
             }
-            else
+        }
+
+
+        string StandingMessage()
+        {
+            int count = _held.Count;
+            string scraps = count == 1 ? "scrap" : "scraps";
+            StockBank_GH bank = BankOnFree();
+            if (bank == null)
+                return count + " held";
+
+            List<double> indexes = new List<double>(count);
+            for (int i = 0; i < count; i++)
+                indexes.Add(_held[i].Index);
+
+            if (bank.AllClaimed(indexes))
+                return "Claimed — " + count + " " + scraps;
+
+            return "Ready — " + count + " " + scraps;
+        }
+
+
+        StockBank_GH BankOnFree()
+        {
+            var stack = new Stack<IGH_Param>();
+            var seen = new HashSet<Guid>();
+            if (Params != null && Params.Input.Count > 0)
             {
-                Message = _held.Count + " held";
+                foreach (IGH_Param source in Params.Input[0].Sources)
+                    stack.Push(source);
             }
+
+            while (stack.Count > 0)
+            {
+                IGH_Param param = stack.Pop();
+                if (param?.Attributes == null)
+                    continue;
+
+                IGH_Attributes top = param.Attributes.GetTopLevel;
+                IGH_DocumentObject owner = top == null ? null : top.DocObject;
+                if (owner is StockBank_GH upstream)
+                    return upstream;
+
+                GH_Component component = owner as GH_Component;
+                if (component == null || !seen.Add(component.InstanceGuid))
+                    continue;
+
+                foreach (IGH_Param input in component.Params.Input)
+                {
+                    foreach (IGH_Param source in input.Sources)
+                        stack.Push(source);
+                }
+            }
+
+            return null;
         }
 
 

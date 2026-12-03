@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-03 — feature: Hold Stock stays Ready or Claimed
+
+- **Motivation:** A finished column still read "62 held", the same as one that had not been claimed, so a second Take was easy to press.
+- **Files:** `Create/HoldStock_GH.cs`, `Create/StockBank_GH.cs`, `Documentation/Stock-Bank.md`, `Documentation/Component-Reference.md`
+- **Before → after:** The line under Hold Stock reset to "N held" after every solve. It now stays **Ready — N scraps** until every held number is used in the upstream bank, then **Claimed — N scraps**. Take copies the current free list and the next solve returns to Ready. A second Claim on the same pack still marks nothing new. No Forget button.
+- **Result / observation:** The status is computed each solve from the bank’s used flags, so Undo or Release on those numbers returns the line to Ready. Component-Reference now has a Hold Stock section.
+- **Follow-ups:** Reopen Rhino and claim one held column. The line should switch to Claimed and stay there until Take.
+
 ### 2026-12-03 — feature: Distinct icons for the column chain
 
 - **Motivation:** Stock Bank and Hold Stock both used the CSV icon. Claim Column used the list-update icon, Measure used the construct icon, and Bond Column, Dowel Column, and Label Offcut Numbers shared icons with other tools.

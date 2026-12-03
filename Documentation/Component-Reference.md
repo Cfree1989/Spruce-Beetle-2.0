@@ -274,6 +274,26 @@ The bank has no **Claim** input. Wiring packed `Oc` back into the same bank is a
 
 ---
 
+### Hold Stock (`Hold`)
+
+**What it does:** Freezes one column’s scrap list. **Free** from **Stock Bank** feeds it, and **Stock** feeds **Bond Column**. The first time **Free** has scraps, the hold copies them. Later seeds and claims leave that copy alone. **Take** replaces it with whatever is free now.
+
+The line under the component stays **Ready — N scraps** while any held number is still free, and **Claimed — N scraps** once every held number is used in the bank. **Take** puts it back to **Ready**. With no bank on **Free**, the line stays **N held**.
+
+**Inputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Free | F | Offcut | List | Live free scraps from **Stock Bank**. Optional until the bank has stock. |
+
+**Outputs**
+
+| Name | Nick | Type | Access | Description |
+| --- | --- | --- | --- | --- |
+| Stock | S | Offcut | List | The frozen list. Feed this to **Bond Column**. |
+
+---
+
 ### Claim Column (`Claim`)
 
 **What it does:** Reads the packed `Oc` from **Bond Column**. **Claim** marks those scrap numbers used in the **Stock Bank** on the canvas. **Release** puts them back. There is no output, so the wire does not run back into the bank.

@@ -337,6 +337,22 @@ namespace SpruceBeetle.Create
         }
 
 
+        public bool AllClaimed(IList<double> indexes)
+        {
+            if (indexes == null || indexes.Count == 0)
+                return false;
+
+            for (int i = 0; i < indexes.Count; i++)
+            {
+                Record record = Find(indexes[i]);
+                if (record == null || !record.Used)
+                    return false;
+            }
+
+            return true;
+        }
+
+
         public double PeekNext()
         {
             return NextIndex();
