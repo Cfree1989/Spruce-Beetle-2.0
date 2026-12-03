@@ -21,6 +21,7 @@ namespace SpruceBeetle.Create
         }
 
         readonly List<Record> _records = new List<Record>();
+        readonly List<List<double>> _history = new List<List<double>>();
         string _file;
         bool _loadedFile;
         string _buttonNote;
@@ -126,25 +127,47 @@ namespace SpruceBeetle.Create
         public string CommitClaim(List<double> indexes)
         {
             if (indexes == null || indexes.Count == 0)
-            {
-                _buttonNote = "Nothing to claim.";
-                ExpireSolution(true);
-                return _buttonNote;
-            }
+                return "Nothing to claim.";
 
             int marked = 0;
+            int already = 0;
+            int missing = 0;
+            List<double> batch = new List<double>();
             for (int i = 0; i < indexes.Count; i++)
             {
                 Record record = Find(indexes[i]);
-                if (record == null || record.Used)
+                if (record == null)
+                {
+                    missing++;
                     continue;
+                }
+
+                if (record.Used)
+                {
+                    already++;
+                    continue;
+                }
+
                 record.Used = true;
+                batch.Add(record.Index);
                 marked++;
             }
 
-            SaveCsv();
-            _buttonNote = "Claimed " + marked + ". They left Free.";
-            ExpireSolution(true);
+            if (marked > 0)
+            {
+                _history.Add(batch);
+                SaveCsv();
+            }
+
+            int free = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (!_records[i].Used)
+                    free++;
+            }
+
+            _buttonNote = "Claimed " + marked + ". Already claimed " + already + ". Not in the bank " + missing + ". " + free + " free.";
+            Message = free + " free";
             return _buttonNote;
         }
 
@@ -152,25 +175,70 @@ namespace SpruceBeetle.Create
         public string ReleaseClaim(List<double> indexes)
         {
             if (indexes == null || indexes.Count == 0)
-            {
-                _buttonNote = "Nothing to release.";
-                ExpireSolution(true);
-                return _buttonNote;
-            }
+                return "Nothing to release.";
 
             int released = 0;
+            int missing = 0;
             for (int i = 0; i < indexes.Count; i++)
             {
                 Record record = Find(indexes[i]);
-                if (record == null || !record.Used)
+                if (record == null)
+                {
+                    missing++;
+                    continue;
+                }
+
+                if (!record.Used)
                     continue;
                 record.Used = false;
                 released++;
             }
 
-            SaveCsv();
-            _buttonNote = "Released " + released + " back to Free.";
-            ExpireSolution(true);
+            if (released > 0)
+                SaveCsv();
+
+            int free = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (!_records[i].Used)
+                    free++;
+            }
+
+            _buttonNote = "Released " + released + ". Not in the bank " + missing + ". " + free + " free.";
+            Message = free + " free";
+            return _buttonNote;
+        }
+
+
+        public string UndoLast()
+        {
+            if (_history.Count == 0)
+                return "Nothing to undo.";
+
+            List<double> batch = _history[_history.Count - 1];
+            _history.RemoveAt(_history.Count - 1);
+            int restored = 0;
+            for (int i = 0; i < batch.Count; i++)
+            {
+                Record record = Find(batch[i]);
+                if (record == null || !record.Used)
+                    continue;
+                record.Used = false;
+                restored++;
+            }
+
+            if (restored > 0)
+                SaveCsv();
+
+            int free = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (!_records[i].Used)
+                    free++;
+            }
+
+            _buttonNote = "Undid " + restored + ". " + free + " free.";
+            Message = free + " free";
             return _buttonNote;
         }
 
@@ -185,6 +253,14 @@ namespace SpruceBeetle.Create
                 writer.SetDouble("Y" + i, _records[i].Y);
                 writer.SetDouble("Z" + i, _records[i].Z);
                 writer.SetBoolean("U" + i, _records[i].Used);
+            }
+
+            writer.SetInt32("HistoryCount", _history.Count);
+            for (int h = 0; h < _history.Count; h++)
+            {
+                writer.SetInt32("H" + h + "N", _history[h].Count);
+                for (int j = 0; j < _history[h].Count; j++)
+                    writer.SetDouble("H" + h + "I" + j, _history[h][j]);
             }
 
             return base.Write(writer);
@@ -205,6 +281,23 @@ namespace SpruceBeetle.Create
                 reader.TryGetDouble("Z" + i, ref record.Z);
                 reader.TryGetBoolean("U" + i, ref record.Used);
                 _records.Add(record);
+            }
+
+            _history.Clear();
+            int batches = 0;
+            reader.TryGetInt32("HistoryCount", ref batches);
+            for (int h = 0; h < batches; h++)
+            {
+                int n = 0;
+                reader.TryGetInt32("H" + h + "N", ref n);
+                List<double> batch = new List<double>();
+                for (int j = 0; j < n; j++)
+                {
+                    double index = 0;
+                    reader.TryGetDouble("H" + h + "I" + j, ref index);
+                    batch.Add(index);
+                }
+                _history.Add(batch);
             }
 
             _loadedFile = count > 0;

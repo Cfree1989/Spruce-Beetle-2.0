@@ -79,9 +79,14 @@ The following column reads the same **Free** output. It sees boards photographed
 ```text
 Measure Oc ──► Bank Add
 
-Bank Free ──► Bond Column ──Oc──┬─► Label Offcut Numbers ──Oc──► Dowel Column
-Box 24×24×96 ─┘                 └─► Claim Column
+Bank Free ──► Hold Stock ──S──► Bond Column ──Oc──┬─► Label Offcut Numbers ──Oc──► Dowel Column
+Box 24×24×96 ─────────────────────────────────────┘                             
+                                                   └─► Claim Column
 ```
+
+Each column gets its own **Hold Stock**. **Take** copies the free scraps into that hold. After that, a new CSV on **Seed** and a claim on another column leave this column’s pack alone. Press **Take** on the next column only when you want it to pick up the leftovers.
+
+**Undo** on **Claim Column** puts back the last click, then the one before it. You do not delete the bank. **Release** still only returns the scraps on that column’s `Oc` wire.
 
 **Measure** does not need a wire for the scrap number. The window reads **Next** from the **Stock Bank** on the canvas. **Square** is the visible length of the long leg. **Thickness** is the pile in front of the camera.
 

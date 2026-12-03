@@ -76,21 +76,37 @@ namespace SpruceBeetle.Create
 
         public void Commit()
         {
-            Report(FindBank(), true);
+            Report(true);
+        }
+
+
+        public void Undo()
+        {
+            ReadVolatile();
+            StockBank_GH bank = FindUpstreamBank();
+            string note = bank == null ? "No Stock Bank feeds this column." : bank.UndoLast();
+            _note = note;
+            Message = note;
+            Rhino.RhinoApp.WriteLine("Claim Column: " + note);
+            if (bank != null)
+                bank.ExpireSolution(false);
+            ExpireSolution(false);
         }
 
 
         public void Release()
         {
-            Report(FindBank(), false);
+            Report(false);
         }
 
 
-        void Report(StockBank_GH bank, bool claim)
+        void Report(bool claim)
         {
+            ReadVolatile();
+            StockBank_GH bank = FindUpstreamBank();
             string note;
             if (bank == null)
-                note = "No Stock Bank on the canvas.";
+                note = "No Stock Bank feeds this column.";
             else if (_indexes.Count == 0)
                 note = "No packed scraps on Oc.";
             else if (claim)
@@ -101,28 +117,75 @@ namespace SpruceBeetle.Create
             _note = note;
             Message = note;
             Rhino.RhinoApp.WriteLine("Claim Column: " + note);
-            ExpireSolution(true);
+            if (bank != null)
+                bank.ExpireSolution(false);
+            ExpireSolution(false);
         }
 
 
-        StockBank_GH FindBank()
+        void ReadVolatile()
         {
+            _indexes.Clear();
+            if (Params == null || Params.Input.Count == 0 || Params.Input[0].VolatileData == null)
+                return;
+
+            foreach (object raw in Params.Input[0].VolatileData.AllData(true))
+            {
+                Offcut offcut = Unwrap(raw);
+                if (offcut != null)
+                    _indexes.Add(offcut.Index);
+            }
+        }
+
+
+        StockBank_GH FindUpstreamBank()
+        {
+            var stack = new Stack<IGH_Param>();
+            var seen = new HashSet<Guid>();
+            if (Params != null && Params.Input.Count > 0)
+            {
+                foreach (IGH_Param source in Params.Input[0].Sources)
+                    stack.Push(source);
+            }
+
+            while (stack.Count > 0)
+            {
+                IGH_Param param = stack.Pop();
+                if (param?.Attributes == null)
+                    continue;
+
+                IGH_Attributes top = param.Attributes.GetTopLevel;
+                IGH_DocumentObject owner = top == null ? null : top.DocObject;
+                if (owner is StockBank_GH upstream)
+                    return upstream;
+
+                GH_Component component = owner as GH_Component;
+                if (component == null || !seen.Add(component.InstanceGuid))
+                    continue;
+
+                foreach (IGH_Param input in component.Params.Input)
+                {
+                    foreach (IGH_Param source in input.Sources)
+                        stack.Push(source);
+                }
+            }
+
+            StockBank_GH only = null;
             GH_Document document = OnPingDocument();
             if (document == null)
                 return null;
 
-            StockBank_GH found = null;
             for (int i = 0; i < document.ObjectCount; i++)
             {
                 StockBank_GH bank = document.Objects[i] as StockBank_GH;
                 if (bank == null)
                     continue;
-                if (found != null)
-                    return found;
-                found = bank;
+                if (only != null)
+                    return null;
+                only = bank;
             }
 
-            return found;
+            return only;
         }
 
 
@@ -149,7 +212,11 @@ namespace SpruceBeetle.Create
     public class ClaimColumnAttributes : GH_ComponentAttributes
     {
         RectangleF _claim;
+        RectangleF _undo;
         RectangleF _release;
+        bool _claimDown;
+        bool _undoDown;
+        bool _releaseDown;
 
 
         public ClaimColumnAttributes(ClaimColumn_GH owner) : base(owner)
@@ -163,13 +230,9 @@ namespace SpruceBeetle.Create
             RectangleF bounds = Bounds;
             const float minWidth = 110f;
             if (bounds.Width < minWidth)
-            {
-                float grow = minWidth - bounds.Width;
-                bounds.X -= grow / 2f;
                 bounds.Width = minWidth;
-            }
 
-            bounds.Height += 44;
+            bounds.Height += 66;
             Bounds = bounds;
 
             float gap = 3f;
@@ -177,7 +240,8 @@ namespace SpruceBeetle.Create
             float left = Bounds.Left + gap;
             float width = Bounds.Width - gap * 2f;
             _release = new RectangleF(left, Bounds.Bottom - height - gap, width, height);
-            _claim = new RectangleF(left, _release.Top - height - gap, width, height);
+            _undo = new RectangleF(left, _release.Top - height - gap, width, height);
+            _claim = new RectangleF(left, _undo.Top - height - gap, width, height);
         }
 
 
@@ -187,15 +251,20 @@ namespace SpruceBeetle.Create
             if (channel != GH_CanvasChannel.Objects)
                 return;
 
-            DrawButton(graphics, _claim, "Claim");
-            DrawButton(graphics, _release, "Release");
+            DrawButton(graphics, _claim, "Claim", _claimDown);
+            DrawButton(graphics, _undo, "Undo", _undoDown);
+            DrawButton(graphics, _release, "Release", _releaseDown);
         }
 
 
-        static void DrawButton(Graphics graphics, RectangleF bounds, string text)
+        static void DrawButton(Graphics graphics, RectangleF bounds, string text, bool pressed)
         {
-            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(bounds, bounds, GH_Palette.White, text);
-            capsule.Render(graphics, false, false, false);
+            RectangleF box = bounds;
+            if (pressed)
+                box.Offset(1, 1);
+            GH_Palette palette = pressed ? GH_Palette.Grey : GH_Palette.White;
+            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(box, box, palette, text);
+            capsule.Render(graphics, pressed, false, false);
             capsule.Dispose();
         }
 
@@ -207,18 +276,66 @@ namespace SpruceBeetle.Create
                 ClaimColumn_GH claim = (ClaimColumn_GH)Owner;
                 if (_claim.Contains(e.CanvasLocation))
                 {
-                    claim.Commit();
+                    _claimDown = true;
+                    sender.Refresh();
+                    return GH_ObjectResponse.Handled;
+                }
+
+                if (_undo.Contains(e.CanvasLocation))
+                {
+                    _undoDown = true;
+                    sender.Refresh();
                     return GH_ObjectResponse.Handled;
                 }
 
                 if (_release.Contains(e.CanvasLocation))
                 {
-                    claim.Release();
+                    _releaseDown = true;
+                    sender.Refresh();
                     return GH_ObjectResponse.Handled;
                 }
             }
 
             return base.RespondToMouseDown(sender, e);
+        }
+
+
+        public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            bool claimPressed = _claimDown;
+            bool undoPressed = _undoDown;
+            bool releasePressed = _releaseDown;
+            _claimDown = false;
+            _undoDown = false;
+            _releaseDown = false;
+
+            if (e.Button == MouseButtons.Left)
+            {
+                ClaimColumn_GH claim = (ClaimColumn_GH)Owner;
+                if (claimPressed && _claim.Contains(e.CanvasLocation))
+                {
+                    sender.Document.ScheduleSolution(1, document => claim.Commit());
+                    sender.Refresh();
+                    return GH_ObjectResponse.Handled;
+                }
+
+                if (undoPressed && _undo.Contains(e.CanvasLocation))
+                {
+                    sender.Document.ScheduleSolution(1, document => claim.Undo());
+                    sender.Refresh();
+                    return GH_ObjectResponse.Handled;
+                }
+
+                if (releasePressed && _release.Contains(e.CanvasLocation))
+                {
+                    sender.Document.ScheduleSolution(1, document => claim.Release());
+                    sender.Refresh();
+                    return GH_ObjectResponse.Handled;
+                }
+            }
+
+            sender.Refresh();
+            return base.RespondToMouseUp(sender, e);
         }
     }
 }

@@ -50,6 +50,54 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-03 — fix: Hold Stock output grip stays on the capsule
+
+- **Motivation:** Moving **S** by its full label width left the grip floating off the right side.
+- **Files:** `Create/HoldStock_GH.cs`
+- **Before → after:** The output pivot and its box are shifted only by how much the component grew to the right. **F** stays where Grasshopper placed it. **S** meets the new right edge on that same line.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and check **S** sits on the capsule edge.
+
+### 2026-12-03 — fix: Hold Stock grips sit on the centerline
+
+- **Motivation:** The Stock output grip sat inside the right edge of Hold Stock, above the input grip.
+- **Files:** `Create/HoldStock_GH.cs`
+- **Before → after:** Widening the component left **S** on the old right edge. **F** and **S** now share the vertical center of the component body. **F** is on the left edge and **S** is on the right edge.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and check the wire lands on **S**.
+
+### 2026-12-03 — feature: Hold Stock and claim undo
+
+- **Motivation:** Adding a second CSV rebuilt column 1, and extra Claim clicks walked the free list until nothing was left. Restoring that meant deleting the bank.
+- **Files:** `Create/HoldStock_GH.cs`, `Create/StockBank_GH.cs`, `Create/ClaimColumn_GH.cs`, `Documentation/Stock-Bank.md`
+- **Before → after:** Every column read live **Free**, so a new seed or a claim rebuilt it. **Hold Stock** (`Hold`) copies **Free** once and keeps that list for **Bond Column**. **Take** copies again. **Undo** on **Claim Column** restores the last claim batch, then the one before it. The bank stores those batches in the Grasshopper file.
+- **Result / observation:** Claims already made, before this undo list existed, cannot be stepped back. A new bank seeded from the CSV is still the way back to 88 free for those. Component-Reference does not list Hold Stock yet.
+- **Follow-ups:** Reopen Rhino. Put **Hold Stock** between **Free** and each **Bond Column**. Press **Take** on column 2 only after column 1 is claimed.
+
+### 2026-12-03 — fix: Claim Column grip and button press
+
+- **Motivation:** Oc sat off the left edge, and Claim / Release did not look pressed when clicked.
+- **Files:** `Create/ClaimColumn_GH.cs`
+- **Before → after:** Widening the component and then shifting the input bounds moved Oc away from the capsule. The extra width grows to the right and the input is left where Grasshopper placed it. Mouse-down draws the button one pixel down in grey. Mouse-up inside the button runs Claim or Release.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino. Oc should meet the left edge. The button should sink while the mouse is down.
+
+### 2026-12-03 — fix: Claim reports which scraps were marked
+
+- **Motivation:** Claim felt like it did nothing. A click during a canvas event can be dropped, an extra Stock Bank on the canvas can receive the claim, and “Claimed 0” was easy to read as success.
+- **Files:** `Create/ClaimColumn_GH.cs`, `Create/StockBank_GH.cs`
+- **Before → after:** The button called `ExpireSolution` directly and used whichever Stock Bank was first on the canvas. The click is now scheduled into the next Grasshopper solution. Scrap numbers are read from the Oc wire at that moment. The bank is the one upstream of that wire. The command line and the component say how many were newly claimed, how many were already claimed, and how many were not in the bank.
+- **Result / observation:** After a real claim, Bond Column rebuilds from what is still free, so the column on screen changes. That part is the leftovers. Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and press Claim once. The line should include a claimed count greater than zero.
+
+### 2026-12-03 — fix: Claim Column input grip sits on the left edge
+
+- **Motivation:** The Oc grip was inset, so a wire was hard to attach.
+- **Files:** `Create/ClaimColumn_GH.cs`
+- **Before → after:** Widening the component for the Claim and Release captions moved the left edge out from under the grip. The extra width now grows to the right, and the input pivot is placed on the new left edge.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino after the rebuild and wire Oc from the left.
+
 ### 2026-12-02 — fix: Claim Column buttons show the result
 
 - **Motivation:** The Claim and Release captions were cut off (`Cl...`, `R...`), and a click left no visible result.
