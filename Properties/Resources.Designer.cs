@@ -119,6 +119,97 @@ namespace SpruceBeetle.Properties {
                 return ((System.Drawing.Bitmap)(obj));
             }
         }
+
+        internal static System.Drawing.Bitmap _24x24_StockBank {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_StockBank", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_HoldStock {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_HoldStock", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_Measure {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_Measure", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_ClaimColumn {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_ClaimColumn", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_BondColumn {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_BondColumn", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_DowelColumn {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_DowelColumn", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_LabelNumbers {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_LabelNumbers", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_PackedContacts {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_PackedContacts", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_StaggerColumn {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_StaggerColumn", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_SpineColumn {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_SpineColumn", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_OutsideKey {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_OutsideKey", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_ContactSpline {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_ContactSpline", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
+
+        internal static System.Drawing.Bitmap _24x24_SelectContacts {
+            get {
+                object obj = ResourceManager.GetObject("_24x24_SelectContacts", resourceCulture);
+                return ((System.Drawing.Bitmap)(obj));
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized resource of type System.Drawing.Bitmap.

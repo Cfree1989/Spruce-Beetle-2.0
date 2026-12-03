@@ -176,7 +176,7 @@ namespace SpruceBeetle.Create
 
         public override GH_Exposure Exposure => GH_Exposure.primary;
 
-        protected override Bitmap Icon => Properties.Resources._24x24_ConstructOffcut;
+        protected override Bitmap Icon => Properties.Resources._24x24_Measure;
 
         public override Guid ComponentGuid => new Guid("3F8A1D62-C047-4E95-B17A-6D2E90C5A8B4");
     }

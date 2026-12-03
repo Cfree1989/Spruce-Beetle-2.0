@@ -364,7 +364,7 @@ namespace SpruceBeetle.Packing
 
         public override GH_Exposure Exposure => GH_Exposure.hidden;
 
-        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_BinPackingCS;
+        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_FindIntersections;
 
         public override Guid ComponentGuid => new Guid("C4A91E72-6B38-4F05-9D14-2E7B8A0C5F61");
     }

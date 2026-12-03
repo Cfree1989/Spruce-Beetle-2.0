@@ -103,7 +103,7 @@ namespace SpruceBeetle.Packing
 
         public override GH_Exposure Exposure => GH_Exposure.primary;
 
-        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_BinPackingCS;
+        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_StaggerColumn;
 
         public override Guid ComponentGuid => new Guid("6F2A9C14-8B37-4E51-A6D0-3C91F7E24B58");
     }

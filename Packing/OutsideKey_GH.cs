@@ -549,7 +549,7 @@ namespace SpruceBeetle.Packing
 
         public override GH_Exposure Exposure => GH_Exposure.primary;
 
-        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_SplineJoints;
+        protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_OutsideKey;
 
         public override Guid ComponentGuid => new Guid("9B4E7D12-5A83-4C6F-B291-0E8F3A47D5C1");
     }

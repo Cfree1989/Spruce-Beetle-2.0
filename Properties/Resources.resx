@@ -136,6 +136,45 @@
   <data name="_24x24_CSVOffcut" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\24x24_CSVOffcut.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="_24x24_StockBank" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_StockBank.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_HoldStock" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_HoldStock.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_Measure" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_Measure.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_ClaimColumn" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_ClaimColumn.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_BondColumn" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_BondColumn.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_DowelColumn" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_DowelColumn.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_LabelNumbers" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_LabelNumbers.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_PackedContacts" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_PackedContacts.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_StaggerColumn" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_StaggerColumn.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_SpineColumn" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_SpineColumn.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_OutsideKey" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_OutsideKey.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_ContactSpline" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_ContactSpline.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
+  <data name="_24x24_SelectContacts" type="System.Resources.ResXFileRef, System.Windows.Forms">
+    <value>..\Resources\24x24_SelectContacts.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
+  </data>
   <data name="_24x24_Deconstruct_Offcut" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>..\Resources\24x24_Deconstruct Offcut.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>

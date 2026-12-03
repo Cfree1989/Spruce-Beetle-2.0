@@ -50,6 +50,22 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-03 — feature: Distinct icons for the column chain
+
+- **Motivation:** Stock Bank and Hold Stock both used the CSV icon. Claim Column used the list-update icon, Measure used the construct icon, and Bond Column, Dowel Column, and Label Offcut Numbers shared icons with other tools.
+- **Files:** `Resources/24x24_StockBank.png`, `Resources/24x24_HoldStock.png`, `Resources/24x24_Measure.png`, `Resources/24x24_ClaimColumn.png`, `Resources/24x24_BondColumn.png`, `Resources/24x24_DowelColumn.png`, `Resources/24x24_LabelNumbers.png`, `Properties/Resources.resx`, `Properties/Resources.Designer.cs`, `SpruceBeetle.csproj`, and the seven component files.
+- **Before → after:** Those seven components now have their own 24×24 pictures: a stack, a pinned board, a framing square, a check, offset courses, a rod through two boards, and a tag. Bin Packing, Stagger Column, and Spine Column still share the packing icon.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and check the Create and Packing tabs.
+
+### 2026-12-03 — feature: Separate the remaining shared packing icons
+
+- **Motivation:** On the Packing tab, Dowel Column was still the Find Intersections picture, the same one as Packed Contacts. The new dowel picture had been put on the hidden Legacy Dowel Placer.
+- **Files:** `Packing/ColumnDowels_GH.cs`, `Packing/DowelColumn_GH.cs`, `Packing/PackedContacts_GH.cs`, `Packing/StaggerColumn_GH.cs`, `Packing/SpineColumn_GH.cs`, `Packing/OutsideKey_GH.cs`, `Packing/ContactSpline_GH.cs`, `Packing/SelectContacts_GH.cs`, and the new 24×24 pngs.
+- **Before → after:** Dowel Column uses the pin icon. Packed Contacts is two faces. Stagger, Spine, Outside Key, Contact Spline, and Select Contacts no longer copy Bin Packing, Spline Joints, or Unification. Legacy Dowel Placer stays hidden on the old intersection icon.
+- **Result / observation:** Contact Tenon still shares its picture with Alignment Tenon Joints. Bin Packing keeps the cube icon. Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and hover the Packing tab.
+
 ### 2026-12-03 — fix: Hold Stock output grip stays on the capsule
 
 - **Motivation:** Moving **S** by its full label width left the grip floating off the right side.

@@ -23,6 +23,19 @@
     <None Remove="Resources\24x24_CSVCoord.png" />
     <None Remove="Resources\24x24_CSVFiles.png" />
     <None Remove="Resources\24x24_CSVOffcut.png" />
+    <None Remove="Resources\24x24_StockBank.png" />
+    <None Remove="Resources\24x24_HoldStock.png" />
+    <None Remove="Resources\24x24_Measure.png" />
+    <None Remove="Resources\24x24_ClaimColumn.png" />
+    <None Remove="Resources\24x24_BondColumn.png" />
+    <None Remove="Resources\24x24_DowelColumn.png" />
+    <None Remove="Resources\24x24_LabelNumbers.png" />
+    <None Remove="Resources\24x24_PackedContacts.png" />
+    <None Remove="Resources\24x24_StaggerColumn.png" />
+    <None Remove="Resources\24x24_SpineColumn.png" />
+    <None Remove="Resources\24x24_OutsideKey.png" />
+    <None Remove="Resources\24x24_ContactSpline.png" />
+    <None Remove="Resources\24x24_SelectContacts.png" />
     <None Remove="Resources\24x24_Deconstruct Offcut.png" />
     <None Remove="Resources\24x24_ExcelOffcut.png" />
     <None Remove="Resources\24x24_FindIntersections.png" />
@@ -70,6 +83,45 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\24x24_CSVOffcut.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_StockBank.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_HoldStock.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_Measure.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_ClaimColumn.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_BondColumn.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_DowelColumn.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_LabelNumbers.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_PackedContacts.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_StaggerColumn.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_SpineColumn.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_OutsideKey.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_ContactSpline.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\24x24_SelectContacts.png">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
     <EmbeddedResource Include="Resources\24x24_Deconstruct Offcut.png">
