@@ -34,9 +34,9 @@ namespace SpruceBeetle.Packing
     public class BondColumn_GH : GH_Component
     {
         public BondColumn_GH()
-          : base("Bond Column", "BondCol",
+          : base(SpruceBeetle.Ribbon.Name(1, "Bond Column"), "BondCol",
               "Packs offcuts with the longest side on Z and every thickness on the same plan axis, so the wide faces stack in layers that horizontal dowels can run through. A board's side edges stay at least Bo from the seams in the layers it touches (a running bond in plan), and its top misses side neighbors' tops by at least St. Narrower scraps fill the edge gaps the offset leaves. A piece that would bridge a hole is left out.",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 

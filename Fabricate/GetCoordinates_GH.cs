@@ -32,7 +32,7 @@ namespace SpruceBeetle.Fabricate
 {
     public class GetCoordinates_GH : GH_Component
     {
-        public GetCoordinates_GH() : base("Get Coordinates", "Coords", "Convert the data from an CSV file to point coordinates", "Spruce Beetle", "    Fabricate")
+        public GetCoordinates_GH() : base(SpruceBeetle.Ribbon.Name(3, "Get Coordinates"), "Coords", "Convert the data from an CSV file to point coordinates", "Spruce Beetle", SpruceBeetle.Ribbon.Fabricate)
         {
         }
 

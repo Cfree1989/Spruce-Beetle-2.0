@@ -19,9 +19,9 @@ namespace SpruceBeetle.Create
 
 
         public ClaimColumn_GH()
-          : base("Claim Column", "Claim",
-              "Marks the packed column's scrap numbers used in the Stock Bank. Release puts them back. This component has no output, so it does not loop.",
-              "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(10, "Claim Column"), "Claim",
+              "Records that the boards in this column have been used, so the next column does not get them.",
+              "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddGenericParameter("Offcuts", "Oc", "Packed Oc from Bond Column, before Label Offcut Numbers.", GH_ParamAccess.list);
+            pManager.AddGenericParameter("Offcuts", "Oc", "The boards packed into this column. Connect this from Bond Column.", GH_ParamAccess.list);
             pManager[0].WireDisplay = GH_ParamWireDisplay.faint;
         }
 
@@ -242,6 +242,36 @@ namespace SpruceBeetle.Create
             _release = new RectangleF(left, Bounds.Bottom - height - gap, width, height);
             _undo = new RectangleF(left, _release.Top - height - gap, width, height);
             _claim = new RectangleF(left, _undo.Top - height - gap, width, height);
+        }
+
+
+        public override void SetupTooltip(PointF point, GH_TooltipDisplayEventArgs e)
+        {
+            if (_claim.Contains(point))
+            {
+                e.Title = "Claim";
+                e.Text = "Record that this column's boards have been used.";
+                e.Description = "The next column will not get these boards. This column stays as it is.";
+                return;
+            }
+
+            if (_undo.Contains(point))
+            {
+                e.Title = "Undo";
+                e.Text = "Undo the last time you pressed Claim.";
+                e.Description = "Press it again to undo the one before that.";
+                return;
+            }
+
+            if (_release.Contains(point))
+            {
+                e.Title = "Release";
+                e.Text = "Make this column's boards available again.";
+                e.Description = "This only affects the boards connected here.";
+                return;
+            }
+
+            base.SetupTooltip(point, e);
         }
 
 

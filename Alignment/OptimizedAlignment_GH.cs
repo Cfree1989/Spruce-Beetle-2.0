@@ -36,7 +36,7 @@ namespace SpruceBeetle.Alignment
     public class OptimizedAlignment_GH : GH_Component
     {
         public OptimizedAlignment_GH()
-          : base("Optimized Alignment", "OptiAlign", "Align a list of Offcuts along a given curve", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(6, "Optimized Alignment"), "OptiAlign", "Align a list of Offcuts along a given curve", "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 

@@ -33,7 +33,7 @@ namespace SpruceBeetle.Fabricate
 {
     public class GetCSVFiles_GH : GH_Component
     {
-        public GetCSVFiles_GH() : base("Get CSV Files", "CSV", "Find all CSV files in a specific folder", "Spruce Beetle", "    Fabricate")
+        public GetCSVFiles_GH() : base(SpruceBeetle.Ribbon.Name(2, "Get CSV Files"), "CSV", "Find all CSV files in a specific folder", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

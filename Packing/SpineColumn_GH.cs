@@ -34,9 +34,9 @@ namespace SpruceBeetle.Packing
     public class SpineColumn_GH : GH_Component
     {
         public SpineColumn_GH()
-          : base("Spine Column", "SpineCol",
+          : base(SpruceBeetle.Ribbon.Name(4, "Spine Column"), "SpineCol",
               "Packs offcuts with the longest side on Z. Places N long scraps on the floor first, spread to opposite corners, then fills the rest longest-first. A spine is at least 3/4 of the column height when the pile has one. A piece that would bridge a hole is left out.",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 

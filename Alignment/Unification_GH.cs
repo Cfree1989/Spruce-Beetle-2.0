@@ -34,7 +34,7 @@ namespace SpruceBeetle.Alignment
     public class Unification_GH : GH_Component
     {
         public Unification_GH()
-          : base("Unification", "Unify", "Unify the alignment by trimming all elements to the smallest x and y dimensions", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(8, "Unification"), "Unify", "Unify the alignment by trimming all elements to the smallest x and y dimensions", "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 

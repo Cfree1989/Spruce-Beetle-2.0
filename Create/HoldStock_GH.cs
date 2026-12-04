@@ -29,9 +29,9 @@ namespace SpruceBeetle.Create
 
 
         public HoldStock_GH()
-          : base("Hold Stock", "Hold",
-              "Freezes the scrap list for one column. The message stays Ready until every held scrap is claimed, then Claimed. Take copies the current Free list and returns the message to Ready.",
-              "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(9, "Hold Stock"), "Hold",
+              "Saves the boards for one column. Use one Hold Stock for each column, so building the next column does not change this one.",
+              "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
@@ -44,7 +44,7 @@ namespace SpruceBeetle.Create
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddGenericParameter("Free", "F", "Live free scraps from Stock Bank.", GH_ParamAccess.list);
+            pManager.AddGenericParameter("Free", "F", "Boards that are still available, from Stock Bank.", GH_ParamAccess.list);
             pManager[0].Optional = true;
             pManager[0].WireDisplay = GH_ParamWireDisplay.faint;
         }
@@ -52,7 +52,7 @@ namespace SpruceBeetle.Create
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddGenericParameter("Stock", "S", "The frozen scrap list. Feed this to Bond Column.", GH_ParamAccess.list);
+            pManager.AddGenericParameter("Stock", "S", "The boards this column is built from. Connect this to Bond Column.", GH_ParamAccess.list);
             pManager[0].WireDisplay = GH_ParamWireDisplay.faint;
         }
 
@@ -84,19 +84,19 @@ namespace SpruceBeetle.Create
         string StandingMessage()
         {
             int count = _held.Count;
-            string scraps = count == 1 ? "scrap" : "scraps";
+            string boards = count == 1 ? "board" : "boards";
             StockBank_GH bank = BankOnFree();
             if (bank == null)
-                return count + " held";
+                return count + " " + boards + " saved";
 
             List<double> indexes = new List<double>(count);
             for (int i = 0; i < count; i++)
                 indexes.Add(_held[i].Index);
 
             if (bank.AllClaimed(indexes))
-                return "Claimed — " + count + " " + scraps;
+                return count + " " + boards + " used";
 
-            return "Ready — " + count + " " + scraps;
+            return count + " " + boards + " available";
         }
 
 
@@ -297,6 +297,20 @@ namespace SpruceBeetle.Create
                 attributes.Pivot = new PointF(pivot.X + dx, pivot.Y + dy);
                 attributes.Bounds = new RectangleF(box.X + dx, box.Y + dy, box.Width, box.Height);
             }
+        }
+
+
+        public override void SetupTooltip(PointF point, GH_TooltipDisplayEventArgs e)
+        {
+            if (_take.Contains(point))
+            {
+                e.Title = "Take";
+                e.Text = "Load the boards that are still available into this column.";
+                e.Description = "Press this when you start the column. If this column already has boards, they are replaced.";
+                return;
+            }
+
+            base.SetupTooltip(point, e);
         }
 
 

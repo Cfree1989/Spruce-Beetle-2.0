@@ -50,6 +50,46 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-04 — feature: Outlines and shading on the new icons
+
+- **Motivation:** The icons drawn for the stock bank and the column tools were flat pink shapes. The older icons have a navy edge and a darker face.
+- **Files:** `Resources/24x24_StockBank.png`, `24x24_HoldStock.png`, `24x24_Measure.png`, `24x24_ClaimColumn.png`, `24x24_BondColumn.png`, `24x24_DowelColumn.png`, `24x24_LabelNumbers.png`, `24x24_PackedContacts.png`, `24x24_StaggerColumn.png`, `24x24_SpineColumn.png`, `24x24_OutsideKey.png`, `24x24_ContactSpline.png`, `24x24_SelectContacts.png`
+- **Before → after:** Those thirteen icons were a single pink fill. Each now has a navy outline, a light top edge, and a darker bottom edge. The shapes are the same. The pin on Hold Stock stays navy.
+- **Result / observation:** Component-Reference does not need an update.
+- **Follow-ups:** Restart Rhino and look at the Stock, Place, and Join groups.
+
+### 2026-12-04 — feature: Ribbon groups follow the order of the work
+
+- **Motivation:** Create mixed the board list with the offcut utilities, and Packing mixed the packers with the joints. The curve tools were a separate tab instead of part of the same sequence.
+- **Files:** `Ribbon.cs` and the component constructors under `Create/`, `Packing/`, `Alignment/`, and `Fabricate/`. `Documentation/Component-Reference.md`.
+- **Before → after:** The Spruce Beetle tab had Create, Alignment, Fabricate, and Packing. It now has Stock, Place, Join, and Fabricate, left to right. Inside each group the icons run top to bottom: column tools first, then the older curve tools in the order they are used. List Update and Legacy Dowel Placer stay hidden. Component GUIDs are unchanged, so existing canvases still find the same components.
+- **Result / observation:** Grasshopper sorts icons in a group by name, then draws them down the column. An invisible prefix on the name sets that order. The visible name is unchanged.
+- **Follow-ups:** Restart Rhino and check the Spruce Beetle tab. If the old groups remain, the saved ribbon layout is still in use.
+
+### 2026-12-04 — fix: Hold Stock says available or used
+
+- **Motivation:** The tooltip said the message stays Ready until the scraps are claimed, then Claimed. The same word showed up twice and did not say what the line under the component meant.
+- **Files:** `Create/HoldStock_GH.cs`, `Documentation/Component-Reference.md`, `Documentation/Stock-Bank.md`
+- **Before → after:** The line under Hold Stock read "Ready — 88 scraps" or "Claimed — 88 scraps". It now reads "88 boards available" or "88 boards used". With no bank connected it reads "88 boards saved".
+- **Result / observation:** The plain tooltips from the previous edit were not loaded. Rhino 8 (pid 46648) had `bin\Debug\net48\SpruceBeetle.gha` locked, so the copy failed. The screenshot still showed the older "Ready until every held scrap is claimed, then Claimed" tooltip.
+- **Follow-ups:** Quit Rhino and rebuild so both the tooltip and the status line update.
+
+### 2026-12-04 — fix: Plain hover text for a first-time user
+
+- **Motivation:** The first tooltips described Free, Oc, and frozen lists. Someone opening the components for the first time could not tell what to connect or what the buttons do.
+- **Files:** `Create/StockBank_GH.cs`, `Create/HoldStock_GH.cs`, `Create/ClaimColumn_GH.cs`
+- **Before → after:** Hover text used the internal names. It now says, in short sentences, that Stock Bank is the list of boards, Hold Stock saves the boards for one column, Take loads the available boards into that column, and Claim records that this column's boards have been used.
+- **Result / observation:** No packing or bank behavior changed. Component-Reference does not need an update.
+- **Follow-ups:** Restart Rhino and read a component tooltip, a grip tooltip, and Take / Claim / Undo / Release.
+
+### 2026-12-04 — feature: Hover text on the stock bank, hold, and claim
+
+- **Motivation:** Take, Claim, Undo, and Release were unlabeled actions, and the pin tooltips did not say what each wire does.
+- **Files:** `Create/StockBank_GH.cs`, `Create/HoldStock_GH.cs`, `Create/ClaimColumn_GH.cs`
+- **Before → after:** Hovering a component or a grip showed a short description. The buttons had none. Hovering the component, a grip, or Take / Claim / Undo / Release now says what that control does, including that Take changes only that hold and Claim marks only the packed boards on Oc.
+- **Result / observation:** No packing or bank behavior changed. Component-Reference does not need an update.
+- **Follow-ups:** Restart Rhino and hover Take, Claim, Undo, and Release.
+
 ### 2026-12-03 — feature: Hold Stock stays Ready or Claimed
 
 - **Motivation:** A finished column still read "62 held", the same as one that had not been claimed, so a second Take was easy to press.

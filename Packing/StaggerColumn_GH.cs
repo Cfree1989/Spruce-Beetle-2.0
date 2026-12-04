@@ -34,9 +34,9 @@ namespace SpruceBeetle.Packing
     public class StaggerColumn_GH : GH_Component
     {
         public StaggerColumn_GH()
-          : base("Stagger Column", "StaggerCol",
+          : base(SpruceBeetle.Ribbon.Name(3, "Stagger Column"), "StaggerCol",
               "Packs offcuts with the longest side on Z. At each lowest solid height, takes the longest scrap whose top misses every side neighbor's top by at least St. A piece that would bridge a hole is left out.",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 

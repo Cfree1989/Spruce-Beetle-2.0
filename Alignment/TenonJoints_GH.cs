@@ -37,7 +37,7 @@ namespace SpruceBeetle.Alignment
     public class TenonJoints_GH : GH_Component
     {
         public TenonJoints_GH()
-          : base("Tenon Joints", "Tenon", "Create tenon joints between the aligned Offcuts", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(9, "Tenon Joints"), "Tenon", "Create tenon joints between the aligned Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 
@@ -537,7 +537,7 @@ namespace SpruceBeetle.Alignment
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_TenonJoints;

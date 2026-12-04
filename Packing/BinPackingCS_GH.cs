@@ -48,8 +48,8 @@ namespace SpruceBeetle.Packing
         IGH_Param orientationParam = null;
 
         public BinPackingCS_GH()
-          : base("Bin Packing EB-AFIT", "PackBin", "Packs Offcuts into a box with EB-AFIT. Orientation is Unlimited, Longest Z, or Shortest Z.",
-              "Spruce Beetle", "   Packing")
+          : base(SpruceBeetle.Ribbon.Name(2, "Bin Packing EB-AFIT"), "PackBin", "Packs Offcuts into a box with EB-AFIT. Orientation is Unlimited, Longest Z, or Shortest Z.",
+              "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
             ApplyDisplayNames();
         }

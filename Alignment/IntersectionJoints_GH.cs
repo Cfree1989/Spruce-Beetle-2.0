@@ -40,7 +40,7 @@ namespace SpruceBeetle.Alignment
         IGH_Param clearanceParameter = null;
 
         public IntersectionJoints_GH()
-          : base("Intersection Joints", "IntJoints", "Create joints at the intersections of the alignments of Offcuts", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(11, "Intersection Joints"), "IntJoints", "Create joints at the intersections of the alignments of Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 
@@ -546,7 +546,7 @@ namespace SpruceBeetle.Alignment
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_IntersectionJoints;

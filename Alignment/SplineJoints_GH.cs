@@ -36,7 +36,7 @@ namespace SpruceBeetle.Alignment
         IGH_Param clearanceParameter = null;
 
         public SplineJoints_GH()
-          : base("Spline Joints", "Spline", "Create spline joints between the aligned Offcuts", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(10, "Spline Joints"), "Spline", "Create spline joints between the aligned Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 
@@ -370,7 +370,7 @@ namespace SpruceBeetle.Alignment
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_SplineJoints;

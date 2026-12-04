@@ -39,7 +39,7 @@ namespace SpruceBeetle.Packing
         public DowelColumn_GH()
           : base("Legacy Dowel Placer", "DowelPlace",
               "Unused. Places offcuts onto full-height vertical dowels. The packing-tab Dowel Column ranks horizontal dowels through an existing pack instead.",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
             ApplyDisplayNames();
         }

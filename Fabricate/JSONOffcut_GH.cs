@@ -33,7 +33,7 @@ namespace SpruceBeetle.Fabricate
 {
     public class JSONOffcut_GH : GH_Component
     {
-        public JSONOffcut_GH() : base("JSON to Offcut", "To Offcut", "Deserialize the Offcut data from a JSON file", "Spruce Beetle", "    Fabricate")
+        public JSONOffcut_GH() : base(SpruceBeetle.Ribbon.Name(5, "JSON to Offcut"), "To Offcut", "Deserialize the Offcut data from a JSON file", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
@@ -81,7 +81,7 @@ namespace SpruceBeetle.Fabricate
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_JSONOffcut;

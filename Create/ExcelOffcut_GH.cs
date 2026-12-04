@@ -32,7 +32,7 @@ namespace SpruceBeetle.Create
 {
     public class ExcelOffcut_GH : GH_Component
     {
-        public ExcelOffcut_GH() : base("Excel to Offcut", "XLS 2 Oc", "Convert the data from an Excel sheet to Offcuts", "Spruce Beetle", "     Create")
+        public ExcelOffcut_GH() : base(SpruceBeetle.Ribbon.Name(4, "Excel to Offcut"), "XLS 2 Oc", "Convert the data from an Excel sheet to Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

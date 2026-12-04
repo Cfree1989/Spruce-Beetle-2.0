@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
     public class AssembleOffcut_GH : GH_Component
     {
         public AssembleOffcut_GH()
-          : base("Assemble Offcut", "Asmbl", "Assemble Offcut(s) by providing the necessary data.", "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(7, "Assemble Offcut"), "Asmbl", "Assemble Offcut(s) by providing the necessary data.", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

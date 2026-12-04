@@ -34,9 +34,9 @@ namespace SpruceBeetle.Create
     public class RemainingOffcuts_GH : GH_Component
     {
         public RemainingOffcuts_GH()
-          : base("Remaining Offcuts", "Remain",
+          : base(SpruceBeetle.Ribbon.Name(11, "Remaining Offcuts"), "Remain",
               "Drop scraps that were already placed. Match by scrap number.",
-              "Spruce Beetle", "     Create")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

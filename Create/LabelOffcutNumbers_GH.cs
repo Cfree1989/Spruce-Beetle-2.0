@@ -38,7 +38,7 @@ namespace SpruceBeetle.Create
         const double ContactTol = 0.01;
 
         public LabelOffcutNumbers_GH()
-          : base("Label Offcut Numbers", "LabelN", "Cut the stock number into an exposed (non-contact) face of each Offcut", "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(1, "Label Offcut Numbers"), "LabelN", "Cut the stock number into an exposed (non-contact) face of each Offcut", "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 
@@ -782,7 +782,7 @@ namespace SpruceBeetle.Create
         }
 
 
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_LabelNumbers;
 

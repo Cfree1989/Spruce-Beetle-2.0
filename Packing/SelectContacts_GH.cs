@@ -17,9 +17,9 @@ namespace SpruceBeetle.Packing
         IGH_Param parameter = null;
 
         public SelectContacts_GH()
-          : base("Select Contacts", "PickContacts",
+          : base(SpruceBeetle.Ribbon.Name(4, "Select Contacts"), "PickContacts",
               "Keep a subset of packed face contacts (all, Z beds, or XY stitches)",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
             ApplyDisplayNames();
         }

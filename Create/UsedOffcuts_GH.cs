@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
     public class UsedOffcuts_GH : GH_Component
     {
         public UsedOffcuts_GH()
-          : base("Used Offcuts", "UsedOc", "List which numbered scraps were used, and leftovers if full stock is given", "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(12, "Used Offcuts"), "UsedOc", "List which numbered scraps were used, and leftovers if full stock is given", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
             ApplyDisplayNames();
         }
@@ -162,7 +162,7 @@ namespace SpruceBeetle.Create
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_UpdateList;

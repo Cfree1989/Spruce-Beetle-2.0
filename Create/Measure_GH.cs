@@ -22,9 +22,9 @@ namespace SpruceBeetle.Create
 
 
         public Measure_GH()
-          : base("Measure", "Measure",
+          : base(SpruceBeetle.Ribbon.Name(8, "Measure"), "Measure",
               "Photograph a board butted into the framing square. Accept writes one Offcut under the number shown.",
-              "Spruce Beetle", "     Create")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

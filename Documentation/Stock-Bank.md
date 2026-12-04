@@ -86,7 +86,7 @@ Box 24×24×96 ─────────────────────�
 
 Each column gets its own **Hold Stock**. **Take** copies the free scraps into that hold. After that, a new CSV on **Seed** and a claim on another column leave this column’s pack alone. Press **Take** on the next column only when you want it to pick up the leftovers.
 
-The line under **Hold Stock** stays **Ready** while any of those scraps are still free, and switches to **Claimed** once the bank has marked all of them used. It stays on **Claimed** until **Take**. A second **Claim** on that same column does not take a new pack.
+The line under **Hold Stock** stays **N boards available** while any of those boards are still unused, and switches to **N boards used** once the bank has marked all of them used. It stays on **used** until **Take**. A second **Claim** on that same column does not take a new pack.
 
 **Undo** on **Claim Column** puts back the last click, then the one before it. You do not delete the bank. **Release** still only returns the scraps on that column’s `Oc` wire.
 

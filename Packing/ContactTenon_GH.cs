@@ -18,9 +18,9 @@ namespace SpruceBeetle.Packing
         IGH_Param clearanceParameter = null;
 
         public ContactTenon_GH()
-          : base("Contact Tenon", "ContactTenon",
+          : base(SpruceBeetle.Ribbon.Name(5, "Contact Tenon"), "ContactTenon",
               "Cut matching tenons on both packed Offcuts at each selected face contact, centered on the shared overlap rectangle",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
             ApplyDisplayNames();
         }

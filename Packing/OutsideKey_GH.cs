@@ -17,9 +17,9 @@ namespace SpruceBeetle.Packing
         IGH_Param clearanceParameter = null;
 
         public OutsideKey_GH()
-          : base("Outside Key", "OutsideKey",
+          : base(SpruceBeetle.Ribbon.Name(7, "Outside Key"), "OutsideKey",
               "Cut a face key on the packed column skin, centered on seams where both Offcuts share that outer face",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 

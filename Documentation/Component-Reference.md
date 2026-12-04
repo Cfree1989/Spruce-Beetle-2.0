@@ -9,7 +9,7 @@ Spruce Beetle is a Grasshopper toolkit for designing with timber (or other) **of
 
 Packed-column joint design notes (why contacts, not Alignment Tenon): [Packing-Joints.md](Packing-Joints.md).
 
-Grasshopper category: **Spruce Beetle**. Subcategories: Create, Alignment, Packing, Fabricate.
+Grasshopper category: **Spruce Beetle**. The groups run left to right in the order of the work: **Stock**, **Place**, **Join**, **Fabricate**. Icons in a group run top to bottom in the order you use them. Column tools are above the curve tools in **Place** and **Join**.
 
 Dimensions are whatever units your Rhino document uses. Test stock in `Documentation/TestData/` is in **inches**. The original Offcut Tales file `Documentation/Reproduce/offcuts.csv` is in metres. Format is always `index;x;y;z`.
 
@@ -278,7 +278,7 @@ The bank has no **Claim** input. Wiring packed `Oc` back into the same bank is a
 
 **What it does:** Freezes one column’s scrap list. **Free** from **Stock Bank** feeds it, and **Stock** feeds **Bond Column**. The first time **Free** has scraps, the hold copies them. Later seeds and claims leave that copy alone. **Take** replaces it with whatever is free now.
 
-The line under the component stays **Ready — N scraps** while any held number is still free, and **Claimed — N scraps** once every held number is used in the bank. **Take** puts it back to **Ready**. With no bank on **Free**, the line stays **N held**.
+The line under the component stays **N boards available** while any of those boards are still unused, and **N boards used** once every one of them has been claimed. **Take** puts it back to **available**. With no bank on **Free**, the line says **N boards saved**.
 
 **Inputs**
 

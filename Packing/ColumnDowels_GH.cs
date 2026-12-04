@@ -39,9 +39,9 @@ namespace SpruceBeetle.Packing
     public class ColumnDowels_GH : GH_Component
     {
         public ColumnDowels_GH()
-          : base("Dowel Column", "DowelCol",
+          : base(SpruceBeetle.Ribbon.Name(2, "Dowel Column"), "DowelCol",
               "Ranks horizontal dowels through a packed column. Each dowel is a cylinder perpendicular to world Z, through the widest face, and may cross empty spans. N keeps the lines that pierce the most pieces. Further lines are added so every board that can share a dowel is on one, and each of those lines is the one through the most boards still loose. A line steps to the nearest height that enters another board. Edge keeps that much wood, in dowel diameters, between the dowel and a board edge.",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 

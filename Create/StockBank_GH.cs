@@ -28,18 +28,18 @@ namespace SpruceBeetle.Create
 
 
         public StockBank_GH()
-          : base("Stock Bank", "Bank",
-              "One list of scraps. Measure adds a board. Claim marks the packed column used. Free is what the next column can take.",
-              "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(1, "Stock Bank"), "Bank",
+              "The list of all your boards. Boards stay in this list after you disconnect the file you loaded them from.",
+              "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
 
         protected override void RegisterInputParams(GH_InputParamManager pManager)
         {
-            pManager.AddGenericParameter("Add", "A", "Offcut just accepted by Measure. Stored under the number written on the board.", GH_ParamAccess.item);
-            pManager.AddGenericParameter("Seed", "S", "Existing stock, usually from CSV to Offcut. Loaded once into an empty bank. Already-known numbers are left alone.", GH_ParamAccess.list);
-            pManager.AddTextParameter("File", "F", "Optional CSV. Rows are index;x;y;z;used. The bank writes this file when it changes and reads it when the bank is empty.", GH_ParamAccess.item);
+            pManager.AddGenericParameter("Add", "A", "Connect a board you just measured. It is saved with the number written on it.", GH_ParamAccess.item);
+            pManager.AddGenericParameter("Seed", "S", "Connect boards from a CSV file. A board already in the list is left as it is.", GH_ParamAccess.list);
+            pManager.AddTextParameter("File", "F", "A CSV file of this list. The list is saved here when it changes, and the file is opened when the list is empty.", GH_ParamAccess.item);
 
             for (int i = 0; i < pManager.ParamCount; i++)
             {
@@ -51,8 +51,8 @@ namespace SpruceBeetle.Create
 
         protected override void RegisterOutputParams(GH_OutputParamManager pManager)
         {
-            pManager.AddGenericParameter("Free", "F", "Scraps no column has claimed. Feed this to the packer.", GH_ParamAccess.list);
-            pManager.AddNumberParameter("Next", "N", "The number to write on the next board.", GH_ParamAccess.item);
+            pManager.AddGenericParameter("Free", "F", "Boards that have not been used in a column yet. Connect this to Hold Stock.", GH_ParamAccess.list);
+            pManager.AddNumberParameter("Next", "N", "The number to write on the next board you measure.", GH_ParamAccess.item);
 
             for (int i = 0; i < pManager.ParamCount; i++)
                 pManager[i].WireDisplay = GH_ParamWireDisplay.faint;

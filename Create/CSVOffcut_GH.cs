@@ -32,7 +32,7 @@ namespace SpruceBeetle.Create
 {
     public class CSVOffcut_GH : GH_Component
     {
-        public CSVOffcut_GH() : base("CSV to Offcut", "CSV 2 Oc", "Convert the data from an CSV file to Offcuts", "Spruce Beetle", "     Create")
+        public CSVOffcut_GH() : base(SpruceBeetle.Ribbon.Name(3, "CSV to Offcut"), "CSV 2 Oc", "Convert the data from an CSV file to Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

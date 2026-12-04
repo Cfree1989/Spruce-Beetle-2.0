@@ -12,9 +12,9 @@ namespace SpruceBeetle.Packing
     public class PackedContacts_GH : GH_Component
     {
         public PackedContacts_GH()
-          : base("Packed Contacts", "PackContacts",
+          : base(SpruceBeetle.Ribbon.Name(3, "Packed Contacts"), "PackContacts",
               "Find face-to-face contacts between packed Offcuts (Z beds and XY stitches)",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 

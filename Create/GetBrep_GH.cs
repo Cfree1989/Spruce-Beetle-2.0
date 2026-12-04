@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
     public class GetBrep_GH : GH_Component
     {
         public GetBrep_GH()
-          : base("Get Brep", "GetB", "Deconstruct an Offcut and get all the Breps", "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(15, "Get Brep"), "GetB", "Deconstruct an Offcut and get all the Breps", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
@@ -98,7 +98,7 @@ namespace SpruceBeetle.Create
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_GetBrep;

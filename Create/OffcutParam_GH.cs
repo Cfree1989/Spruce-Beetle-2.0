@@ -33,7 +33,7 @@ namespace SpruceBeetle.Create
     public class OffcutParam_GH : GH_PersistentParam<Offcut_GH>
     {
         public OffcutParam_GH()
-            : this("Offcut", "Offcut", "Contains a collection of Offcuts", "Spruce Beetle", "     Create")
+            : this(SpruceBeetle.Ribbon.Name(13, "Offcut"), "Offcut", "Contains a collection of Offcuts", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

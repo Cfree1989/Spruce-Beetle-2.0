@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
     public class ListUpdate_GH : GH_Component
     {
         public ListUpdate_GH()
-          : base("List Update", "Update", "Update the list of Offcuts to remove all used Offucts", "Spruce Beetle", "     Create")
+          : base("List Update", "Update", "Update the list of Offcuts to remove all used Offucts", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 

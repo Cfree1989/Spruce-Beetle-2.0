@@ -14,9 +14,9 @@ namespace SpruceBeetle.Packing
         IGH_Param clearanceParameter = null;
 
         public ContactSpline_GH()
-          : base("Contact Spline", "ContactSpline",
+          : base(SpruceBeetle.Ribbon.Name(6, "Contact Spline"), "ContactSpline",
               "Cut an edge-open spline slot on both packed Offcuts so a loose key can be driven in after the pieces are stacked",
-              "Spruce Beetle", "   Packing")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 

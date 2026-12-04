@@ -20,9 +20,9 @@ namespace SpruceBeetle.Fabricate
         readonly List<string> bakedNames = new List<string>();
 
         public LayOutParts_GH()
-          : base("Lay Out Parts", "LayOut",
+          : base(SpruceBeetle.Ribbon.Name(1, "Lay Out Parts"), "LayOut",
               "Squares each part to a base plane and places them in a spaced row or stacked at one origin, for a Fusion import",
-              "Spruce Beetle", "    Fabricate")
+              "Spruce Beetle", SpruceBeetle.Ribbon.Fabricate)
         {
         }
 

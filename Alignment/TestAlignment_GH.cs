@@ -34,7 +34,7 @@ namespace SpruceBeetle.Alignment
     public class TestAlignment_GH : GH_Component
     {
         public TestAlignment_GH()
-          : base("Test Alignment", "TestAlign", "Test an alignment on a curve", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(7, "Test Alignment"), "TestAlign", "Test an alignment on a curve", "Spruce Beetle", SpruceBeetle.Ribbon.Place)
         {
         }
 
@@ -211,7 +211,7 @@ namespace SpruceBeetle.Alignment
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.obscure;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_TestAlignment;

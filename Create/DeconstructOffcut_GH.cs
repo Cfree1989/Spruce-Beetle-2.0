@@ -34,7 +34,7 @@ namespace SpruceBeetle.Create
     public class DeconstructOffcut_GH : GH_Component
     {
         public DeconstructOffcut_GH()
-          : base("Deconstruct Offcut", "DeOffcut", "Deconstruct an Offcut and get all the relevant data", "Spruce Beetle", "     Create")
+          : base(SpruceBeetle.Ribbon.Name(14, "Deconstruct Offcut"), "DeOffcut", "Deconstruct an Offcut and get all the relevant data", "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
         }
 
@@ -193,7 +193,7 @@ namespace SpruceBeetle.Create
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_Deconstruct_Offcut;

@@ -61,7 +61,7 @@ namespace SpruceBeetle.Alignment
     public class FindIntersections_GH : GH_Component
     {
         public FindIntersections_GH()
-          : base("Find Intersections", "Intersect", "Find intersections of the alignment curves", "Spruce Beetle", "    Alignment")
+          : base(SpruceBeetle.Ribbon.Name(8, "Find Intersections"), "Intersect", "Find intersections of the alignment curves", "Spruce Beetle", SpruceBeetle.Ribbon.Join)
         {
         }
 
@@ -222,7 +222,7 @@ namespace SpruceBeetle.Alignment
         //------------------------------------------------------------
 
         // exposure property
-        public override GH_Exposure Exposure => GH_Exposure.secondary;
+        public override GH_Exposure Exposure => GH_Exposure.primary;
 
         // add icon
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_FindIntersections;
