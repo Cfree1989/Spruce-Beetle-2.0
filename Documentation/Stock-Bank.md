@@ -92,6 +92,8 @@ The line under **Hold Stock** stays **N boards available** while any of those bo
 
 **Measure** does not need a wire for the scrap number. The window reads **Next** from the **Stock Bank** on the canvas. **Square** is the visible length of the long leg. **Thickness** is the pile in front of the camera.
 
+A board that does not fit in the photo is typed on **Stock Bank**. Set **Thickness**, **Width**, and **Length**, then press **Enter**. The scrap number is **Next**. Write that number on the board. Press **Enter** again to store another board of the same size. Wire **Number** only when you mean to replace a scrap that is already stored.
+
 **Bond Column** keeps the wide faces aligned so the dowels run through the stack. Leave its stagger and bond at the defaults. **Label Offcut Numbers** cuts the scrap number into an exposed face. **Dowel Column** takes that labeled `Oc`. Leave the dowel diameter at 1/2 inch. **Claim Column** takes the other **Bond Column** `Oc` wire. Press **Claim** on **Claim Column** when that column is the one you are going to build.
 
 **Packed Contacts** is not on this canvas. Add it on the same packed `Oc` when the column also gets keys.
@@ -110,6 +112,8 @@ Holds every scrap in the Grasshopper file and writes the same record to one CSV.
 | --- | --- | --- |
 | Add | In | The Offcut just accepted by **Measure**. Stored under the scrap number already written on the board. |
 | Seed | In | Optional. An existing stock list, usually from **CSV to Offcut**, loaded once so scraps 1 and up are in the bank before the first photo. |
+| Thickness, Width, Length | In | One board that does not fit in the photo. **Enter** stores it. |
+| Number | In | Optional. Empty uses **Next**. A wired number replaces that scrap. |
 | Free | Out | Every scrap not yet claimed. This feeds the next packer. |
 | Next | Out | The next scrap number: one higher than the highest index already in the bank. **Measure** displays this before Accept. |
 

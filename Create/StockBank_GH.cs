@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Windows.Forms;
 using GH_IO.Serialization;
+using Grasshopper.GUI;
+using Grasshopper.GUI.Canvas;
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Attributes;
 using Grasshopper.Kernel.Types;
 
 
@@ -25,13 +30,25 @@ namespace SpruceBeetle.Create
         string _file;
         bool _loadedFile;
         string _buttonNote;
+        double _thickness;
+        double _width;
+        double _length;
+        double _number;
+        bool _manualReady;
+        bool _numberWired;
 
 
         public StockBank_GH()
           : base(SpruceBeetle.Ribbon.Name(1, "Stock Bank"), "Bank",
-              "The list of all your boards. Boards stay in this list after you disconnect the file you loaded them from.",
+              "The list of all your boards. Boards stay in this list after you disconnect the file you loaded them from. Enter stores one board from Thickness, Width, and Length.",
               "Spruce Beetle", SpruceBeetle.Ribbon.Stock)
         {
+        }
+
+
+        public override void CreateAttributes()
+        {
+            m_attributes = new StockBankAttributes(this);
         }
 
 
@@ -40,6 +57,10 @@ namespace SpruceBeetle.Create
             pManager.AddGenericParameter("Add", "A", "Connect a board you just measured. It is saved with the number written on it.", GH_ParamAccess.item);
             pManager.AddGenericParameter("Seed", "S", "Connect boards from a CSV file. A board already in the list is left as it is.", GH_ParamAccess.list);
             pManager.AddTextParameter("File", "F", "A CSV file of this list. The list is saved here when it changes, and the file is opened when the list is empty.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Thickness", "T", "Thickness of one board you are typing in. Press Enter on the component to store it.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Width", "W", "One face edge of that board, in the same units as the document.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Length", "L", "The other face edge. The longer edge is stored as the length.", GH_ParamAccess.item);
+            pManager.AddNumberParameter("Number", "No", "Optional. Leave empty and Enter uses Next. Wire a number to replace that scrap.", GH_ParamAccess.item);
 
             for (int i = 0; i < pManager.ParamCount; i++)
             {
@@ -94,6 +115,23 @@ namespace SpruceBeetle.Create
                 if (offcut != null)
                     Upsert(offcut);
             }
+
+            _manualReady = false;
+            double thickness = 0;
+            double width = 0;
+            double length = 0;
+            if (DA.GetData(3, ref thickness) & DA.GetData(4, ref width) & DA.GetData(5, ref length))
+            {
+                _thickness = thickness;
+                _width = width;
+                _length = length;
+                _manualReady = true;
+            }
+
+            double number = 0;
+            _numberWired = Params.Input[6].SourceCount > 0 && DA.GetData(6, ref number);
+            if (_numberWired)
+                _number = number;
 
             List<Offcut_GH> free = new List<Offcut_GH>();
             int used = 0;
@@ -166,7 +204,7 @@ namespace SpruceBeetle.Create
                     free++;
             }
 
-            _buttonNote = "Claimed " + marked + ". Already claimed " + already + ". Not in the bank " + missing + ". " + free + " free.";
+            _buttonNote = ClaimNote(marked, already, missing, free);
             Message = free + " free";
             return _buttonNote;
         }
@@ -204,9 +242,98 @@ namespace SpruceBeetle.Create
                     free++;
             }
 
-            _buttonNote = "Released " + released + ". Not in the bank " + missing + ". " + free + " free.";
+            _buttonNote = ReleaseNote(released, missing, free);
             Message = free + " free";
             return _buttonNote;
+        }
+
+
+        public void EnterManual()
+        {
+            double thickness;
+            double width;
+            double length;
+            if (!ReadNumber(Params.Input[3], out thickness)
+                || !ReadNumber(Params.Input[4], out width)
+                || !ReadNumber(Params.Input[5], out length)
+                || thickness <= 0 || width <= 0 || length <= 0)
+            {
+                _buttonNote = "Set thickness, width, and length, then press Enter.";
+                return;
+            }
+
+            _thickness = thickness;
+            _width = width;
+            _length = length;
+            _manualReady = true;
+
+            double wiredNumber = 0;
+            bool numberWired = Params.Input[6].SourceCount > 0 && ReadNumber(Params.Input[6], out wiredNumber);
+            _numberWired = numberWired;
+            if (numberWired)
+                _number = wiredNumber;
+
+            double index = _numberWired ? _number : NextIndex();
+            if (index <= 0)
+            {
+                _buttonNote = "The scrap number has to be 1 or more.";
+                return;
+            }
+
+            double y = Math.Min(_width, _length);
+            double z = Math.Max(_width, _length);
+            bool replaced = Find(index) != null;
+            Upsert(new Offcut(index, _thickness, y, z));
+            _buttonNote = (replaced ? "Replaced " : "Stored ")
+                + index.ToString("0")
+                + " at " + _thickness.ToString("0.###")
+                + " x " + y.ToString("0.###")
+                + " x " + z.ToString("0.###") + " in.";
+
+            int free = 0;
+            for (int i = 0; i < _records.Count; i++)
+            {
+                if (!_records[i].Used)
+                    free++;
+            }
+
+            Message = free + " free";
+        }
+
+
+        static string ClaimNote(int marked, int already, int missing, int free)
+        {
+            List<string> parts = new List<string>();
+            if (marked > 0)
+                parts.Add(Boards(marked) + " used");
+            if (already > 0)
+                parts.Add(Boards(already) + (already == 1 ? " was already used" : " were already used"));
+            if (missing > 0)
+                parts.Add(Boards(missing) + (missing == 1 ? " is not in the bank" : " are not in the bank"));
+            if (parts.Count == 0)
+                parts.Add("No boards were used");
+            parts.Add(free + " still free");
+            return string.Join(". ", parts) + ".";
+        }
+
+
+        static string ReleaseNote(int released, int missing, int free)
+        {
+            List<string> parts = new List<string>();
+            if (released > 0)
+                parts.Add(Boards(released) + " back in the pile");
+            if (missing > 0)
+                parts.Add(Boards(missing) + (missing == 1 ? " is not in the bank" : " are not in the bank"));
+            if (parts.Count == 0)
+                parts.Add("Those boards were already free");
+            parts.Add(free + " still free");
+            return string.Join(". ", parts) + ".";
+        }
+
+
+        static string Boards(int count)
+        {
+            return count + (count == 1 ? " board" : " boards");
         }
 
 
@@ -237,7 +364,9 @@ namespace SpruceBeetle.Create
                     free++;
             }
 
-            _buttonNote = "Undid " + restored + ". " + free + " free.";
+            _buttonNote = restored == 0
+                ? "Nothing to undo."
+                : Boards(restored) + " back in the pile. " + free + " still free.";
             Message = free + " free";
             return _buttonNote;
         }
@@ -302,6 +431,26 @@ namespace SpruceBeetle.Create
 
             _loadedFile = count > 0;
             return base.Read(reader);
+        }
+
+
+        static bool ReadNumber(IGH_Param param, out double value)
+        {
+            value = 0;
+            if (param == null)
+                return false;
+
+            param.CollectData();
+            if (param.VolatileData == null || param.VolatileData.DataCount == 0)
+                return false;
+
+            foreach (object item in param.VolatileData.AllData(true))
+            {
+                if (GH_Convert.ToDouble(item, out value, GH_Conversion.Both))
+                    return true;
+            }
+
+            return false;
         }
 
 
@@ -479,5 +628,124 @@ namespace SpruceBeetle.Create
         protected override System.Drawing.Bitmap Icon => Properties.Resources._24x24_StockBank;
 
         public override Guid ComponentGuid => new Guid("7B2E9C14-5A61-4D38-9F07-2C8A6E1B4D50");
+    }
+
+
+    public class StockBankAttributes : GH_ComponentAttributes
+    {
+        RectangleF _enter;
+        bool _enterDown;
+        bool _skipUp;
+
+
+        public StockBankAttributes(StockBank_GH owner) : base(owner)
+        {
+        }
+
+
+        protected override void Layout()
+        {
+            base.Layout();
+
+            RectangleF inner = m_innerBounds;
+            const float minWidth = 110f;
+            if (inner.Width < minWidth)
+            {
+                float grow = minWidth - inner.Width;
+                inner.X -= grow * 0.5f;
+                inner.Width += grow;
+                m_innerBounds = inner;
+                LayoutInputParams(Owner, inner);
+                LayoutOutputParams(Owner, inner);
+            }
+
+            RectangleF bounds = LayoutBounds(Owner, m_innerBounds);
+            bounds.Height += 24f;
+            Bounds = bounds;
+
+            float gap = 3f;
+            _enter = new RectangleF(Bounds.Left + gap, Bounds.Bottom - 18f - gap, Bounds.Width - gap * 2f, 18f);
+        }
+
+
+        public override void SetupTooltip(PointF point, GH_TooltipDisplayEventArgs e)
+        {
+            if (_enter.Contains(point))
+            {
+                e.Title = "Enter";
+                e.Text = "Store one board from Thickness, Width, and Length.";
+                e.Description = "The scrap number is Next, unless Number is wired. Write that number on the board.";
+                return;
+            }
+
+            base.SetupTooltip(point, e);
+        }
+
+
+        protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
+        {
+            base.Render(canvas, graphics, channel);
+            if (channel != GH_CanvasChannel.Objects)
+                return;
+
+            RectangleF box = _enter;
+            if (_enterDown)
+                box.Offset(1, 1);
+            GH_Palette palette = _enterDown ? GH_Palette.Grey : GH_Palette.White;
+            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(box, box, palette, "Enter");
+            capsule.Render(graphics, _enterDown, false, false);
+            capsule.Dispose();
+        }
+
+
+        public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button == MouseButtons.Left && _enter.Contains(e.CanvasLocation))
+            {
+                _enterDown = true;
+                sender.Refresh();
+                return GH_ObjectResponse.Handled;
+            }
+
+            return base.RespondToMouseDown(sender, e);
+        }
+
+
+        public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            bool pressed = _enterDown;
+            _enterDown = false;
+
+            if (_skipUp)
+            {
+                _skipUp = false;
+                return GH_ObjectResponse.Handled;
+            }
+
+            if (e.Button == MouseButtons.Left && pressed && _enter.Contains(e.CanvasLocation))
+            {
+                StockBank_GH bank = (StockBank_GH)Owner;
+                bank.EnterManual();
+                bank.ExpireSolution(true);
+                return GH_ObjectResponse.Handled;
+            }
+
+            sender.Refresh();
+            return base.RespondToMouseUp(sender, e);
+        }
+
+
+        public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (e.Button != MouseButtons.Left || !_enter.Contains(e.CanvasLocation))
+                return base.RespondToMouseDoubleClick(sender, e);
+
+            _enterDown = false;
+            _skipUp = true;
+            StockBank_GH bank = (StockBank_GH)Owner;
+            bank.EnterManual();
+            bank.ExpireSolution(true);
+            return GH_ObjectResponse.Handled;
+        }
     }
 }

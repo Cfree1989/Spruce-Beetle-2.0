@@ -50,6 +50,83 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-07 — fix: Use the netstandard OpenCvSharp build; status text wraps
+**Motivation:** After the full-path native load, Rhino reported "TypeLoadException: Could not load type 'System.Web.HttpContext' from assembly 'System.Web'". The net48 build of OpenCvSharp checks `HttpContext` when loading natives, and Rhino 8 appears to run the plugin on .NET where that type is not available. Separately, the long error text in the Measure window was cut off by a fixed-size label.
+**Files:** `SpruceBeetle.csproj`, `Create/MarkerScale.cs`, `Create/Measure_GH.cs`
+**Before → after:** `OpenCvSharp4` net48 assembly plus `OpenCvSharp4.Extensions` → `OpenCvSharp.dll` from the package's `netstandard2.0` folder (direct reference, package compile/runtime assets excluded), `Extensions` removed, `System.Memory` and `System.Runtime.CompilerServices.Unsafe` referenced directly so they are copied. The photo is now converted to grey and resized by our own code instead of `BitmapConverter`. The status label is 44 px high, wraps, and stretches with the window; the bottom bar is 116 px.
+**Result:** Compiles and copies. Not yet tested in Rhino.
+**Follow-ups:** Test in Rhino with the same photo. If it fails again, read the status text.
+
+### 2026-12-07 — fix: Load OpenCvSharp native DLL by full path inside Rhino
+**Motivation:** The first Rhino test of marker Measure showed "OpenCV failed (TypeInitializationException: The type initializer for 'OpenCvSharp.Internal.NativeMethods' threw an exception)", so the framing-square result (4.71 x 17.03 in for a 3.5 x 13.06 in board) was shown. The same detector worked from PowerShell, so the native DLL lookup inside Rhino is the problem.
+**Files:** `Create/MarkerScale.cs`
+**Before → after:** OpenCvSharp's default native search → `OpenCvSharpExtern.dll` is loaded first with `LoadLibraryEx` from `dll\x64` next to the `.gha`. Failures report the Windows error code and the innermost exception. The fallback message states why markers were skipped.
+**Result:** Compiles; copy to bin was blocked by Rhino, so not yet tested in Rhino.
+**Follow-ups:** If it still fails, read the new error text (missing dependency or wrong path).
+
+### 2026-12-07 — feature: Measure uses printed ArUco markers (OpenCvSharp) for scale and perspective
+**Motivation:** The framing-square scale read 14.20 in on a board that is about 13.5 in. The square sits at floor height and the board top is 1.5 in higher, so the scale is about 5% too small a pixel size (parallax). Markers placed at board-top height remove that error and also correct camera tilt.
+**Files:** `SpruceBeetle.csproj` (OpenCvSharp4, OpenCvSharp4.Extensions, OpenCvSharp4.runtime.win 4.8.0.20230708), `Create/MarkerScale.cs` (new), `Create/BoardMeasure.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+**Before → after:** Scale came only from the framing square and the box was axis-aligned in pixels → the photo is searched for ArUco 4x4 markers (IDs 0 to 3, 2.00 in). Each marker gives a perspective mapping from pixels to inches. The board outline is the smallest rotated rectangle around the wood pixels, mapped through every marker, and the middle value is reported. If no markers are found, the old framing-square method runs unchanged. `BoardMeasure.PlanSize` is now an instance method that uses the stored mappings. Marker detection runs on a copy shrunk to 1600 px wide to keep the 250 ms timer responsive.
+**Result:** Compiles. Detection tested on the printed sheet PNG from PowerShell: all four IDs found, and the native `OpenCvSharpExtern.dll` loads from `bin\Debug\net48\dll\x64`. The `.gha` copy was blocked by Rhino, so the in-Rhino result is not tested. Not yet checked against a real board with markers.
+**Follow-ups:** Print the sheet at 100% and measure the 6 in check bar. Place markers at board-top height and compare against a caliper measurement. Check that the `dll` folder ships with the `.gha`. Update `Documentation/Stock-Bank.md` if the stand description changes.
+
+### 2026-12-07 — experiment: Printable ArUco marker sheet for a better photo scale
+
+- **Motivation:** The framing square sits on the floor and the measured face is the top of a 1.5 in board. On a 13.5 in board the window read 14.20 in, about 5% long. Research on single-photo measurement says the scale has to lie in the same plane as the measured face. ArUco markers also give a perspective correction, which the square does not.
+- **Files:** `Documentation/Markers/aruco_markers_letter.png`, `aruco_markers_letter.pdf`, `make_markers.py`
+- **Before → after:** No marker sheet existed. One US Letter page now has ArUco 4x4 markers, IDs 0 to 3, each black square 2.00 in at 300 dpi, plus a 6 in check bar to confirm the printer did not scale the page. `Measure` still reads the framing square. Marker detection is not in the plugin yet.
+- **Result / observation:** The sheet was rendered and checked by eye. It has not been printed or photographed.
+- **Follow-ups:** Print at 100%, confirm the bar measures 6.00 in, mount the four markers at board-top height around the board, then add marker detection to `BoardMeasure` and compare against taped boards.
+
+### 2026-12-07 — fix: Claim result says what changed, and the bubble fits the words
+
+- **Motivation:** "Claimed 39. Already claimed 0. Not in the bank 0. 49 free." reads like two errors. The sentence also ran past the black bubble on both sides.
+- **Files:** `Create/StockBank_GH.cs`, `Create/ClaimColumn_GH.cs`
+- **Before → after:** A clean claim listed the zero counts. It now says "39 boards used. 49 still free." Already-used boards and boards missing from the bank are mentioned only when the count is not zero. Release says "39 boards back in the pile. 49 still free." The built-in caption was the component width, so a long line spilled out. The result is drawn in its own bubble, wider than the measured text.
+- **Result / observation:** The first copy failed because Rhino had the `.gha` open. A later Debug build wrote `bin\Debug\net48\SpruceBeetle.gha` (398,336 bytes, 2:33). Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and press Claim. The bubble should read "39 boards used. 49 still free." with the words inside the black shape.
+
+### 2026-12-07 — fix: Stock Bank icon and nicknames sit in the capsule
+
+- **Motivation:** Widening Stock Bank for the Enter button left the icon off center and the pin letters off the capsule. A fast second click on Enter opened the component search.
+- **Files:** `Create/StockBank_GH.cs`
+- **Before → after:** The extra width was applied to the outer bounds, then the pins were laid out in that outer box. The icon stayed in the original inner box. The inner box is now widened about its own center, the pins are laid out in that box, and the button hangs below it. A double-click on Enter stores the second board and does not open the search.
+- **Result / observation:** Debug build wrote `bin\Debug\net48\SpruceBeetle.gha`. Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and look at the Stock Bank icon and the letters on the pins. Click Enter twice quickly.
+
+### 2026-12-07 — fix: Stock Bank count updates on Enter, and F and N sit on the edge
+
+- **Motivation:** After several Enter clicks the caption under Stock Bank stayed at 3 free, then jumped to 8. The wires for Free and Next met the component inside the right edge.
+- **Files:** `Create/StockBank_GH.cs`
+- **Before → after:** Enter waited on a scheduled solve before the caption changed, so several stored boards showed up as one jump. It also stored the size from the previous solve, so the sliders could already read 0.1 while Enter still wrote 1.5 x 5 x 13. Enter now reads Thickness, Width, and Length at the click, writes the free count, and solves immediately. The component was widened for the button after the pins were placed, so F and N stayed on the old right edge. The pins are placed again after the widen, and the button is added below that rectangle.
+- **Result / observation:** The copy at 12:39 failed because Rhino had the `.gha` open. A later Debug build wrote `bin\Debug\net48\SpruceBeetle.gha` (396,800 bytes). Component-Reference does not need an update.
+- **Follow-ups:** Reopen Rhino and press Enter once. The caption should step by one board. The slider for a file path is F. Thickness, width, and length are T, W, and L.
+
+### 2026-12-07 — feature: Enter a board on Stock Bank without a photo
+
+- **Motivation:** A few pieces are too long or too wide for the camera stand. Those still need a scrap number in the same bank as the photographed boards.
+- **Files:** `Create/StockBank_GH.cs`, `Documentation/Component-Reference.md`, `Documentation/Stock-Bank.md`
+- **Before → after:** A board reached the bank only from **Measure** **Add** or from **Seed**. **Stock Bank** now has **Thickness**, **Width**, and **Length**. **Enter** stores one board under **Next**, with the longer face edge as the length. **Number** is optional and replaces that scrap instead. Pressing **Enter** again stores another board of the same size.
+- **Result / observation:** The first copy failed because Rhino 8 had `SpruceBeetle.gha` open. A later Debug build wrote `bin\Debug\net48\SpruceBeetle.gha` (396,288 bytes, 12:13). Component-Reference lists the new inputs.
+- **Follow-ups:** Reopen Rhino and enter one taped board. Write the number from the remark on the wood.
+
+### 2026-12-07 — fix: Measure box stays on the wood, not the pitch-streak fill
+
+- **Motivation:** On the shop photo the default outline read 3.72 by 14.54 in. Pulling the corners onto the ends of the board read 3.49 by 14.18. The free end sat on the concrete.
+- **Files:** `Create/BoardMeasure.cs`
+- **Before → after:** Six dilations bridge a pitch streak and also paint the floor around the board. The rectangle was the edge of that paint, about six working pixels past the wood on each open side. The dilations still run, so a streak still joins the blob, and the rectangle is now the pale-wood pixels inside that blob.
+- **Result / observation:** On the screenshot of that photo, the green corners sat about eight displayed pixels outside the wood on every side, which is the dilation and not a second bright region past the end. After the rebuild, the same photo read 3.49 by 14.20 in with no corner drag. The hand fit on that photo had been 3.49 by 14.18. Component-Reference does not need an update.
+- **Follow-ups:** A full-height streak wider than the bridge can still split a board.
+
+### 2026-12-07 — fix: Accept sits next to Detect in the Measure window
+
+- **Motivation:** A shop photo of a board butted into the square had a reading (scrap 1, 1.5 × 3.33 × 12.27 in) and no way to store it. The session notes say Accept is the step that writes the Offcut.
+- **Files:** `Create/Measure_GH.cs`
+- **Before → after:** Accept was created at x = 820 with a right anchor while its parent panel was still the default 200 px wide. The anchor margin was computed against that width, so after the panel docked to the form the button stayed past the right edge. Resize could not bring it in. Accept is now in the button row, immediately after Detect, and stays there when the window is resized.
+- **Result / observation:** The open window in the screenshot has the green outline and the size line, and no Accept control. Component-Reference does not need an update; Accept still sends one Offcut to Stock Bank Add.
+- **Follow-ups:** Rebuild, replace the `.gha`, reopen Measure, and Accept this board. Write 1 on the wood before the next board.
+
 ### 2026-12-04 — feature: Outlines and shading on the new icons
 
 - **Motivation:** The icons drawn for the stock bank and the column tools were flat pink shapes. The older icons have a navy edge and a darker face.

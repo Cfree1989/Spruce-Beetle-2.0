@@ -16,6 +16,10 @@ namespace SpruceBeetle.Create
     {
         readonly List<double> _indexes = new List<double>();
         string _note;
+        string _shown;
+
+
+        public string Shown => _shown;
 
 
         public ClaimColumn_GH()
@@ -60,14 +64,13 @@ namespace SpruceBeetle.Create
 
             if (!string.IsNullOrEmpty(_note))
             {
-                Message = _note;
+                _shown = _note;
                 AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, _note);
                 _note = null;
             }
-            else
-            {
-                Message = _indexes.Count + " scraps";
-            }
+
+            // The built-in caption is one line and clips a long sentence on both sides.
+            Message = string.IsNullOrEmpty(_shown) ? _indexes.Count + " scraps" : null;
 
             AddRuntimeMessage(GH_RuntimeMessageLevel.Remark,
                 _indexes.Count + " packed scrap(s). Press Claim or Release.");
@@ -86,7 +89,8 @@ namespace SpruceBeetle.Create
             StockBank_GH bank = FindUpstreamBank();
             string note = bank == null ? "No Stock Bank feeds this column." : bank.UndoLast();
             _note = note;
-            Message = note;
+            _shown = note;
+            Message = null;
             Rhino.RhinoApp.WriteLine("Claim Column: " + note);
             if (bank != null)
                 bank.ExpireSolution(false);
@@ -115,7 +119,8 @@ namespace SpruceBeetle.Create
                 note = bank.ReleaseClaim(new List<double>(_indexes));
 
             _note = note;
-            Message = note;
+            _shown = note;
+            Message = null;
             Rhino.RhinoApp.WriteLine("Claim Column: " + note);
             if (bank != null)
                 bank.ExpireSolution(false);
@@ -284,6 +289,27 @@ namespace SpruceBeetle.Create
             DrawButton(graphics, _claim, "Claim", _claimDown);
             DrawButton(graphics, _undo, "Undo", _undoDown);
             DrawButton(graphics, _release, "Release", _releaseDown);
+            DrawNote(graphics, ((ClaimColumn_GH)Owner).Shown);
+        }
+
+
+        void DrawNote(Graphics graphics, string note)
+        {
+            if (string.IsNullOrEmpty(note))
+                return;
+
+            Font font = GH_FontServer.Standard;
+            SizeF size = graphics.MeasureString(note, font);
+            float width = size.Width + 22f;
+            float height = Math.Max(18f, size.Height + 6f);
+            RectangleF box = new RectangleF(
+                Bounds.Left + (Bounds.Width - width) * 0.5f,
+                Bounds.Bottom + 4f,
+                width,
+                height);
+            GH_Capsule capsule = GH_Capsule.CreateTextCapsule(box, box, GH_Palette.Black, note);
+            capsule.Render(graphics, false, false, false);
+            capsule.Dispose();
         }
 
 

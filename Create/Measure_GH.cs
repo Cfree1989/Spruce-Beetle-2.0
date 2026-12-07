@@ -238,7 +238,7 @@ namespace SpruceBeetle.Create
         VideoCaptureDevice _camera;
         Bitmap _frame;
         PointF[] _corners;
-        double _inchesPerPixel;
+        BoardMeasure _measure;
         int _drag = -1;
         bool _holdCorners;
 
@@ -262,7 +262,7 @@ namespace SpruceBeetle.Create
 
             Panel bar = new Panel();
             bar.Dock = DockStyle.Bottom;
-            bar.Height = 92;
+            bar.Height = 116;
 
             _cameras = new ComboBox();
             _cameras.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -287,11 +287,10 @@ namespace SpruceBeetle.Create
 
             Button accept = new Button();
             accept.Text = "Accept";
-            accept.Left = 820;
+            accept.Left = 492;
             accept.Top = 7;
             accept.Width = 110;
-            accept.Height = 32;
-            accept.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            accept.Height = 23;
             accept.Click += OnAccept;
 
             _numbers = new Label();
@@ -304,8 +303,10 @@ namespace SpruceBeetle.Create
             _status = new Label();
             _status.Left = 8;
             _status.Top = 64;
-            _status.Width = 900;
-            _status.Height = 22;
+            _status.AutoSize = false;
+            _status.Width = ClientSize.Width - 16;
+            _status.Height = 44;
+            _status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             bar.Controls.Add(_cameras);
             bar.Controls.Add(photo);
@@ -435,7 +436,7 @@ namespace SpruceBeetle.Create
             }
 
             _corners = measured.Corners;
-            _inchesPerPixel = measured.InchesPerPixel;
+            _measure = measured;
             ShowNumbers(measured);
             _picture.Invalidate();
         }
@@ -444,11 +445,11 @@ namespace SpruceBeetle.Create
         void ShowNumbers(BoardMeasure measured)
         {
             string size = "no board";
-            if (_corners != null && _inchesPerPixel > 0)
+            if (_corners != null && _measure != null)
             {
                 double a;
                 double b;
-                BoardMeasure.PlanSize(_corners, _inchesPerPixel, out a, out b);
+                _measure.PlanSize(_corners, out a, out b);
                 size = Math.Min(a, b).ToString("0.00") + " in by " + Math.Max(a, b).ToString("0.00") + " in";
             }
             else if (measured != null && measured.Ok)
@@ -467,7 +468,7 @@ namespace SpruceBeetle.Create
 
         void OnAccept(object sender, EventArgs e)
         {
-            if (_corners == null || _inchesPerPixel <= 0)
+            if (_corners == null || _measure == null)
             {
                 _status.Text = "Nothing to accept yet.";
                 return;
@@ -475,7 +476,7 @@ namespace SpruceBeetle.Create
 
             double a;
             double b;
-            BoardMeasure.PlanSize(_corners, _inchesPerPixel, out a, out b);
+            _measure.PlanSize(_corners, out a, out b);
             double shown = _component.DisplayNext();
             _component.AcceptMeasurement(a, b);
             _status.Text = "Accepted scrap " + shown.ToString("0") + ". The bank takes it on Add.";

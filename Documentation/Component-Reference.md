@@ -250,7 +250,7 @@ Re-wire old canvases: the former `D` (dots) pin is gone; use `Oc` / `C`.
 
 ### Stock Bank (`Bank`)
 
-**What it does:** Holds every scrap in the Grasshopper file. **Free** is the stock for the next column. **Measure** adds a board on **Add**. The **Claim** button marks the packed `Oc` on **Claim** as used, so the column you are looking at does not disappear until you press it. **Release** puts those numbers back. The record is saved in the Grasshopper file. If **File** is set, the same record is written as `index;x;y;z;used` (`used` is `1` or `0`). An empty bank reads that file on the first solve.
+**What it does:** Holds every scrap in the Grasshopper file. **Free** is the stock for the next column. **Measure** adds a board on **Add**. **Enter** stores one board from **Thickness**, **Width**, and **Length** under **Next**, for a piece that does not fit in the photo. The record is saved in the Grasshopper file. If **File** is set, the same record is written as `index;x;y;z;used` (`used` is `1` or `0`). An empty bank reads that file on the first solve.
 
 **Seed** inserts scraps that are not in the bank yet. Use it once for the pile already on the floor. Numbers already stored are left alone, including ones already claimed.
 
@@ -260,8 +260,11 @@ Re-wire old canvases: the former `D` (dots) pin is gone; use `Oc` / `C`.
 | --- | --- | --- | --- | --- |
 | Add | A | Offcut | Item | The Offcut last accepted by **Measure**. Optional. |
 | Seed | S | Offcut | List | Existing stock, usually from **CSV to Offcut**. Optional. |
-| Claim | C | Offcut | List | Packed `Oc` for the column on screen. Optional until you press **Claim**. |
 | File | F | Text | Item | Optional CSV path. |
+| Thickness | T | Number | Item | Thickness of a board you are typing in. Optional until you press **Enter**. |
+| Width | W | Number | Item | One face edge of that board. |
+| Length | L | Number | Item | The other face edge. The longer one is stored as the length. |
+| Number | No | Number | Item | Optional. Empty uses **Next**. Wire a number to replace that scrap. |
 
 **Outputs**
 
@@ -310,7 +313,9 @@ The line under the component stays **N boards available** while any of those boa
 
 **What it does:** Opens a camera window. Butt the board into the corner of the framing square, on a dark floor, with the camera straight above. The window reads **Next** from the **Stock Bank** on the canvas unless **Next** is wired. Accept sends one Offcut to **Add**. The number on the board and the Offcut index are that same integer. Drag a green corner if the outline sits on a split or a dark edge, then Accept. **Detect** lets go of the corners and finds the board again.
 
-**Square** is the length, in inches, of the long leg from the corner to the last mark visible in the frame. Check it once against a board you have already taped. **Thickness** is the pile in front of the camera.
+**Markers (preferred).** Print `Documentation/Markers/aruco_markers_letter.pdf` at 100%. Cut out the four 2.00 in markers (IDs 0 to 3) and put them on the floor around the board. The markers have to be at the same height as the top of the board, so stand them on a spare board of the same thickness or tape them on top. The window finds every marker it can see, maps the photo to inches on that plane, and uses the middle value. The status line shows how many markers were used. This corrects for camera tilt and for the height of the board.
+
+**Square** is the fallback when no markers are found. It is the length, in inches, of the long leg from the corner to the last mark visible in the frame. Check it once against a board you have already taped. **Thickness** is the pile in front of the camera.
 
 The window can open a still photo instead of a camera. **Open photo** uses the same measurement.
 

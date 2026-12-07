@@ -16,6 +16,9 @@ namespace SpruceBeetle.Create
         public double PlanWidth;
         public double PlanHeight;
         public PointF[] Corners;
+        // Set when printed markers were found. Each is a 3x3 image-to-inch mapping on the board's plane.
+        public double[][] Mappings;
+        public int MarkerCount;
 
 
         public static BoardMeasure FromBitmap(Bitmap source, double squareInches)
@@ -28,9 +31,13 @@ namespace SpruceBeetle.Create
                 return result;
             }
 
-            if (squareInches <= 0)
+            double[][] mappings;
+            string markerError;
+            bool markers = MarkerScale.Find(source, out mappings, out markerError);
+
+            if (!markers && squareInches <= 0)
             {
-                result.Message = "Set Square to the inches of the long leg visible in the frame.";
+                result.Message = "No markers found. Set Square to the inches of the long leg visible in the frame.";
                 return result;
             }
 
@@ -73,14 +80,82 @@ namespace SpruceBeetle.Create
                     board[i] = !white[i] && r > 190 && gch > 165 && b > 130 && yellow > 40 && r + 15 > gch && lum[i] > 160;
                 }
 
-                int minX, minY, maxX, maxY, area;
                 // A pitch streak can split the board. Bridge a narrow gap, but do not cross the square.
+                // The bridge grows into the floor, so the box is the wood pixels inside that blob, not the grown edge.
+                bool[] wood = (bool[])board.Clone();
                 for (int pass = 0; pass < 6; pass++)
                     DilateInto(board, white, w, h);
 
-                if (!LargestBlob(board, w, h, out minX, out minY, out maxX, out maxY, out area) || area < 80)
+                int[] labels = new int[board.Length];
+                int blob;
+                int area;
+                if (!LargestBlob(board, w, h, labels, out blob, out area) || area < 80)
                 {
                     result.Message = "No board found. Use a dark floor and keep the square in frame.";
+                    return result;
+                }
+
+                int minX = w;
+                int minY = h;
+                int maxX = -1;
+                int maxY = -1;
+                int woodCount = 0;
+                for (int i = 0; i < wood.Length; i++)
+                {
+                    if (!wood[i] || labels[i] != blob)
+                        continue;
+                    int x = i % w;
+                    int y = i / w;
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                    woodCount++;
+                }
+
+                if (woodCount < 80)
+                {
+                    result.Message = "No board found. Use a dark floor and keep the square in frame.";
+                    return result;
+                }
+
+                if (markers)
+                {
+                    // Every wood pixel in the board, as pixel corners in full-size image coordinates.
+                    double toFull = 1.0 / scale;
+                    List<PointF> points = new List<PointF>();
+                    for (int i = 0; i < wood.Length; i++)
+                    {
+                        if (!wood[i] || labels[i] != blob)
+                            continue;
+                        int px = i % w;
+                        int py = i / w;
+                        bool edge = px == 0 || py == 0 || px == w - 1 || py == h - 1
+                            || !wood[i - 1] || !wood[i + 1] || !wood[i - w] || !wood[i + w];
+                        if (!edge)
+                            continue;
+                        points.Add(new PointF((float)(px * toFull), (float)(py * toFull)));
+                        points.Add(new PointF((float)((px + 1) * toFull), (float)(py * toFull)));
+                        points.Add(new PointF((float)(px * toFull), (float)((py + 1) * toFull)));
+                        points.Add(new PointF((float)((px + 1) * toFull), (float)((py + 1) * toFull)));
+                    }
+
+                    PointF[] box = MarkerScale.BoxAround(points);
+                    if (box == null)
+                    {
+                        result.Message = "No board found. Use a dark floor and keep the markers in frame.";
+                        return result;
+                    }
+
+                    result.Mappings = mappings;
+                    result.MarkerCount = mappings.Length;
+                    result.Corners = box;
+                    result.PlanSize(box, out result.PlanWidth, out result.PlanHeight);
+                    result.Ok = true;
+                    result.InchesPerPixel = 0;
+                    result.Message = mappings.Length + (mappings.Length == 1 ? " marker. " : " markers. ")
+                        + Math.Min(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in by "
+                        + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in";
                     return result;
                 }
 
@@ -90,7 +165,9 @@ namespace SpruceBeetle.Create
                 bool armHorizontal;
                 if (!LongestWhiteRun(white, w, h, out armPixels, out armX, out armY, out armHorizontal) || armPixels < 20)
                 {
-                    result.Message = "The square is not visible. Keep the long leg in the frame.";
+                    result.Message = (markerError == null
+                        ? "No markers found and the square is not visible. Keep the markers in frame."
+                        : "OpenCV could not start (" + markerError + "). The square is not visible.");
                     return result;
                 }
 
@@ -122,18 +199,49 @@ namespace SpruceBeetle.Create
                     new PointF(x1, y1),
                     new PointF(x0, y1)
                 };
-                result.Message = result.PlanWidth.ToString("0.00") + " in by " + result.PlanHeight.ToString("0.00") + " in";
+                result.Message = result.PlanWidth.ToString("0.00") + " in by " + result.PlanHeight.ToString("0.00") + " in. "
+                    + (markerError == null
+                        ? "No markers found, so the square was used."
+                        : "OpenCV failed (" + markerError + "), so the square was used.");
                 return result;
             }
         }
 
 
-        public static void PlanSize(PointF[] corners, double inchesPerPixel, out double planA, out double planB)
+        // Edge lengths of the four corners, in inches. With markers each one gives its own answer for the
+        // board's plane, and the middle value is used. Without markers the framing-square scale applies.
+        public void PlanSize(PointF[] corners, out double planA, out double planB)
         {
-            double w = Distance(corners[0], corners[1]) * inchesPerPixel;
-            double h = Distance(corners[1], corners[2]) * inchesPerPixel;
-            planA = w;
-            planB = h;
+            if (Mappings == null || Mappings.Length == 0)
+            {
+                planA = Distance(corners[0], corners[1]) * InchesPerPixel;
+                planB = Distance(corners[1], corners[2]) * InchesPerPixel;
+                return;
+            }
+
+            double[] a = new double[Mappings.Length];
+            double[] b = new double[Mappings.Length];
+            for (int i = 0; i < Mappings.Length; i++)
+            {
+                PointF p0 = MarkerScale.Map(Mappings[i], corners[0]);
+                PointF p1 = MarkerScale.Map(Mappings[i], corners[1]);
+                PointF p2 = MarkerScale.Map(Mappings[i], corners[2]);
+                a[i] = Distance(p0, p1);
+                b[i] = Distance(p1, p2);
+            }
+
+            planA = Median(a);
+            planB = Median(b);
+        }
+
+
+        static double Median(double[] values)
+        {
+            Array.Sort(values);
+            int n = values.Length;
+            if (n % 2 == 1)
+                return values[n / 2];
+            return 0.5 * (values[n / 2 - 1] + values[n / 2]);
         }
 
 
@@ -206,12 +314,11 @@ namespace SpruceBeetle.Create
         }
 
 
-        static bool LargestBlob(bool[] mask, int w, int h, out int minX, out int minY, out int maxX, out int maxY, out int area)
+        static bool LargestBlob(bool[] mask, int w, int h, int[] labels, out int label, out int area)
         {
-            minX = minY = maxX = maxY = area = 0;
-            int[] labels = new int[mask.Length];
+            label = 0;
+            area = 0;
             int next = 0;
-            int bestArea = 0;
             int[] qx = new int[mask.Length];
             int[] qy = new int[mask.Length];
 
@@ -232,7 +339,6 @@ namespace SpruceBeetle.Create
                     labels[start] = next;
 
                     int blob = 0;
-                    int x0 = x, x1 = x, y0 = y, y1 = y;
 
                     while (head < tail)
                     {
@@ -240,10 +346,6 @@ namespace SpruceBeetle.Create
                         int cy = qy[head];
                         head++;
                         blob++;
-                        if (cx < x0) x0 = cx;
-                        if (cx > x1) x1 = cx;
-                        if (cy < y0) y0 = cy;
-                        if (cy > y1) y1 = cy;
 
                         Try(mask, labels, w, h, qx, qy, ref tail, cx - 1, cy, next);
                         Try(mask, labels, w, h, qx, qy, ref tail, cx + 1, cy, next);
@@ -251,19 +353,15 @@ namespace SpruceBeetle.Create
                         Try(mask, labels, w, h, qx, qy, ref tail, cx, cy + 1, next);
                     }
 
-                    if (blob > bestArea)
+                    if (blob > area)
                     {
-                        bestArea = blob;
-                        minX = x0;
-                        maxX = x1;
-                        minY = y0;
-                        maxY = y1;
                         area = blob;
+                        label = next;
                     }
                 }
             }
 
-            return bestArea > 0;
+            return label != 0;
         }
 
 

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -183,6 +183,12 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
     <PackageReference Include="AForge.Video" Version="2.2.5" />
     <PackageReference Include="AForge.Video.DirectShow" Version="2.2.5" />
+    <!-- Rhino 8 can run this plugin on .NET, where the net48 build of OpenCvSharp fails on System.Web.HttpContext. Use the netstandard2.0 build instead. -->
+    <PackageReference Include="OpenCvSharp4" Version="4.8.0.20230708" ExcludeAssets="compile;runtime" />
+    <Reference Include="OpenCvSharp"><HintPath>$(NuGetPackageRoot)opencvsharp4\4.8.0.20230708\lib\netstandard2.0\OpenCvSharp.dll</HintPath><Private>true</Private></Reference>
+    <PackageReference Include="System.Memory" Version="4.5.5" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.8.0.20230708" />
   </ItemGroup>
   
   <ItemGroup>
