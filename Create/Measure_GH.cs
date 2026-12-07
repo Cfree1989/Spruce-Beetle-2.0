@@ -488,13 +488,14 @@ namespace SpruceBeetle.Create
             if (_corners == null || e.Button != MouseButtons.Left)
                 return;
 
-            PointF image = ToImage(e.Location);
+            // Measured on screen, so a large phone photo is as easy to grab as a small camera frame.
             int hit = -1;
-            double best = 18 * 18;
+            double best = 16 * 16;
             for (int i = 0; i < 4; i++)
             {
-                double dx = _corners[i].X - image.X;
-                double dy = _corners[i].Y - image.Y;
+                Point onScreen = ToControl(_corners[i]);
+                double dx = onScreen.X - e.X;
+                double dy = onScreen.Y - e.Y;
                 double d = dx * dx + dy * dy;
                 if (d < best)
                 {

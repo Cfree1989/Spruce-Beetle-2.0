@@ -50,12 +50,19 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-07 — fix: Green corners can be grabbed on large photos
+**Motivation:** After switching to full-size phone photos, the green corners could not be dragged.
+**Files:** `Create/Measure_GH.cs`
+**Before → after:** The grab test used a radius of 18 image pixels. That fit a small camera frame but is a few screen pixels on a phone photo thousands of pixels wide. The test now uses 16 screen pixels.
+**Result:** Compiles. Not yet tested in Rhino.
+**Follow-ups:** Drag each corner to the true board edge and compare the readout with the taped size.
+
 ### 2026-12-07 — fix: Use the netstandard OpenCvSharp build; status text wraps
 **Motivation:** After the full-path native load, Rhino reported "TypeLoadException: Could not load type 'System.Web.HttpContext' from assembly 'System.Web'". The net48 build of OpenCvSharp checks `HttpContext` when loading natives, and Rhino 8 appears to run the plugin on .NET where that type is not available. Separately, the long error text in the Measure window was cut off by a fixed-size label.
 **Files:** `SpruceBeetle.csproj`, `Create/MarkerScale.cs`, `Create/Measure_GH.cs`
 **Before → after:** `OpenCvSharp4` net48 assembly plus `OpenCvSharp4.Extensions` → `OpenCvSharp.dll` from the package's `netstandard2.0` folder (direct reference, package compile/runtime assets excluded), `Extensions` removed, `System.Memory` and `System.Runtime.CompilerServices.Unsafe` referenced directly so they are copied. The photo is now converted to grey and resized by our own code instead of `BitmapConverter`. The status label is 44 px high, wraps, and stretches with the window; the bottom bar is 116 px.
-**Result:** Compiles and copies. Not yet tested in Rhino.
-**Follow-ups:** Test in Rhino with the same photo. If it fails again, read the status text.
+**Result:** Tested in Rhino with the same photo: "4 markers. 3.57 in by 13.19 in" for a board taped at 3.5 x 13.0625 in. Framing-square result for the same photo was 4.71 x 17.03 in (about 35% and 30% over). Marker result is about 2% over on width and 1% over on length, about 0.07 in and 0.13 in.
+**Follow-ups:** The remaining error is probably the outline edge (shadow on the right side, or the board's side face) and not the scale. Compare against more boards before adjusting anything.
 
 ### 2026-12-07 — fix: Load OpenCvSharp native DLL by full path inside Rhino
 **Motivation:** The first Rhino test of marker Measure showed "OpenCV failed (TypeInitializationException: The type initializer for 'OpenCvSharp.Internal.NativeMethods' threw an exception)", so the framing-square result (4.71 x 17.03 in for a 3.5 x 13.06 in board) was shown. The same detector worked from PowerShell, so the native DLL lookup inside Rhino is the problem.
