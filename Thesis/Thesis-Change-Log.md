@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-09 — fix: Regenerate Measure mat DXF for Fusion Insert
+
+- **Motivation:** Hand-written DXF failed Fusion **Insert → DXF** (missing tables / invalid structure).
+- **Files:** `Fabrication/MeasureMat/measure_mat_30x20in.dxf` (ezdxf R2010), `measure_mat_30x20in_geometry.dxf` (polylines only), `build_dxf.py`, `build_dxf_geometry.py`; README insert steps.
+- **Before → after:** Insert failed → valid R2010 LWPOLYLINE DXFs in inches; geometry-only file preferred for Fusion.
+- **Result / observation:** Prefer `measure_mat_30x20in_geometry.dxf` or the Fusion script if Insert still errors.
+- **Follow-ups:** User confirms Insert or script run; then fabricate.
+
 ### 2026-12-09 — setup: Measure calibration mat for Fusion + printable ArUco markers
 
 - **Motivation:** Upcycling-timber accuracy comes from a fixed white mat with corner markers and known spans. Build a shop mat sized for Measure (`DICT_4X4_50`, 2.00 in markers, IDs 0–3) so perspective and contrast match that station.

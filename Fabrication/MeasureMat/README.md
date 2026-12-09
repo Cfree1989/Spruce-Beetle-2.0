@@ -40,7 +40,17 @@ Fusion does not ship a ready `.f3d` in this repo. Generate it once:
 3. Select **MeasureMat** → **Run**.
 4. Save the new document (e.g. `MeasureMat_30x20in.f3d`).
 
-Or: **Insert → DXF** and pick `measure_mat_30x20in.dxf`, then extrude the outline 0.25 in and pocket the four marker squares 0.02 in deep.
+Or insert a DXF (use the geometry file if Insert fails):
+
+1. New Design → click the **XY** origin plane.
+2. **Insert → Insert DXF** (not “Insert SVG”).
+3. Pick **`measure_mat_30x20in_geometry.dxf`** first (polylines only — most reliable).
+   Fallback: `measure_mat_30x20in.dxf` (includes ID labels).
+4. In the dialog set **Units = inches**, one sketch, layers as-is → OK.
+5. Extrude the outer 30×20 rectangle **0.25 in**.
+6. Extrude-cut the four 2.00 in corner squares **0.02 in** deep.
+
+If Insert still fails, run the Fusion script instead (`Fabrication/Fusion/MeasureMat`) — that builds the solid directly and avoids DXF.
 
 ## Fabricate
 
