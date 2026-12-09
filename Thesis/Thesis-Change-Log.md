@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-09 — setup: Measure calibration mat for Fusion + printable ArUco markers
+
+- **Motivation:** Upcycling-timber accuracy comes from a fixed white mat with corner markers and known spans. Build a shop mat sized for Measure (`DICT_4X4_50`, 2.00 in markers, IDs 0–3) so perspective and contrast match that station.
+- **Files:** `Fabrication/Fusion/MeasureMat/MeasureMat.py`, `MeasureMat.manifest`; `Fabrication/MeasureMat/README.md`, `measure_mat_30x20in.dxf`, `measure_mat_30x20in.svg`, `markers/marker_*_exact_2in.png`, `markers/marker_*_2in_300dpi.png`, `markers/markers_0-3_contact_sheet.png`.
+- **Before → after:** No fabricate-ready mat → 30×20×0.25 in mat with four 2.00 in corner pockets (outer span 29.50×19.50 in, board zone 25.50×15.50 in); Fusion script builds the `.f3d` on run; DXF/SVG import alternate; print-ready markers.
+- **Result / observation:** Native `.f3d` is not generated in-repo (Fusion binary); running the script or importing the DXF produces the file. Measure still uses per-marker 2.00 in scale today; outer span is documented for a later workspace warp.
+- **Follow-ups:** Fabricate and verify marker print size with a ruler; paint mat white; optional Measure warp using 29.50×19.50 in outer corners.
+
 ### 2026-12-09 — feature: One marker mapping for all markers; edge rule keeps rounded and shaded edges
 **Motivation:** Phone photo `IMG_4876.jpg` (3213 × 5712) of a board taped at 3.43 × 14.875 in, markers on 2×4 spacers. The window read 3.39 × 15.52 in: 0.04 in narrow, 0.65 in long. The error was not uniform, so it was not a printed-marker-size problem.
 **Diagnosis on that photo:**

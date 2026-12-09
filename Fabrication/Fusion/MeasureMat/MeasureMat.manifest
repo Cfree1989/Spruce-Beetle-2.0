@@ -1,0 +1,10 @@
+{
+	"autodeskProduct": "Fusion",
+	"type": "script",
+	"author": "Spruce Beetle",
+	"description": {
+		"": "Create a 30x20 in Measure calibration mat with four 2 in ArUco marker pockets (IDs 0-3)."
+	},
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}

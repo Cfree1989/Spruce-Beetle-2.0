@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="30.0in" height="20.0in" viewBox="0 0 30.0 20.0">
+  <title>Spruce Beetle Measure Mat — 30in x 20in</title>
+  <!-- Units: inches. Print/import at 1:1. White face recommended. -->
+  <rect x="0" y="0" width="30.0" height="20.0" fill="#ffffff" stroke="#000000" stroke-width="0.02"/>
+  <rect x="2.25" y="2.25" width="25.5" height="15.5" fill="none" stroke="#888888" stroke-width="0.015" stroke-dasharray="0.15 0.1"/>
+  <text x="15.0" y="10.0" text-anchor="middle" font-family="Arial" font-size="0.35" fill="#666666">BOARD ZONE  25.50 x 15.50 in</text>
+  <text x="15.0" y="10.45" text-anchor="middle" font-family="Arial" font-size="0.22" fill="#666666">outer marker span 29.50 x 19.50 in</text>
+  <rect x="0.25" y="17.75" width="2.0" height="2.0" fill="none" stroke="#000000" stroke-width="0.03"/>
+  <text x="1.25" y="18.87" text-anchor="middle" font-family="Arial" font-size="0.4" fill="#000000">ID 0</text>
+  <rect x="27.75" y="17.75" width="2.0" height="2.0" fill="none" stroke="#000000" stroke-width="0.03"/>
+  <text x="28.75" y="18.87" text-anchor="middle" font-family="Arial" font-size="0.4" fill="#000000">ID 1</text>
+  <rect x="27.75" y="0.25" width="2.0" height="2.0" fill="none" stroke="#000000" stroke-width="0.03"/>
+  <text x="28.75" y="1.37" text-anchor="middle" font-family="Arial" font-size="0.4" fill="#000000">ID 2</text>
+  <rect x="0.25" y="0.25" width="2.0" height="2.0" fill="none" stroke="#000000" stroke-width="0.03"/>
+  <text x="1.25" y="1.37" text-anchor="middle" font-family="Arial" font-size="0.4" fill="#000000">ID 3</text>
+  <text x="0.4" y="10.0" font-family="Arial" font-size="0.28" fill="#000000" transform="rotate(-90 0.4 10.0)">H = 20.00 in</text>
+  <text x="15.0" y="19.85" text-anchor="middle" font-family="Arial" font-size="0.28" fill="#000000">W = 30.00 in</text>
+  <text x="15.0" y="0.35" text-anchor="middle" font-family="Arial" font-size="0.22" fill="#333333">Spruce Beetle Measure Mat | ArUco DICT_4X4_50 | markers 2.00 in | IDs 0=TL 1=TR 2=BR 3=BL</text>
+</svg>
