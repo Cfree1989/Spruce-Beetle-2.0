@@ -216,6 +216,216 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Moves each side of the rough box onto the bright-to-dark step at the board's edge in the full photo,
+        // then fits a straight line through those points that ignores the odd stray one. Corners are where
+        // neighbouring lines meet. A side without enough clean steps keeps its rough position.
+        // Search is how far either side of the rough edge to look, in full-photo pixels.
+        public static PointF[] FitEdges(Bitmap source, PointF[] box, double search, out int fitted)
+        {
+            fitted = 0;
+            if (source == null || box == null || box.Length != 4)
+                return box;
+
+            try
+            {
+                int w = source.Width;
+                int h = source.Height;
+                byte[] gray = GrayPixels(source, w, h);
+
+                double cx = 0;
+                double cy = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    cx += box[i].X / 4.0;
+                    cy += box[i].Y / 4.0;
+                }
+
+                // Each side as a point and a direction.
+                double[][] lines = new double[4][];
+                int sidesFitted = 0;
+                for (int s = 0; s < 4; s++)
+                {
+                    PointF a = box[s];
+                    PointF b = box[(s + 1) % 4];
+                    double dx = b.X - a.X;
+                    double dy = b.Y - a.Y;
+                    double length = Math.Sqrt(dx * dx + dy * dy);
+                    lines[s] = new double[] { a.X, a.Y, dx, dy };
+                    if (length < 10)
+                        continue;
+
+                    double tx = dx / length;
+                    double ty = dy / length;
+                    double nx = -ty;
+                    double ny = tx;
+                    double mx = 0.5 * (a.X + b.X) - cx;
+                    double my = 0.5 * (a.Y + b.Y) - cy;
+                    if (mx * nx + my * ny < 0)
+                    {
+                        nx = -nx;
+                        ny = -ny;
+                    }
+
+                    // Stay off the ends, where the corner and the other side confuse the step.
+                    int samples = Math.Max(20, Math.Min(200, (int)(length / 4)));
+                    List<Point2f> hits = new List<Point2f>();
+                    for (int k = 0; k < samples; k++)
+                    {
+                        double t = 0.1 + 0.8 * k / (samples - 1);
+                        double px = a.X + t * dx;
+                        double py = a.Y + t * dy;
+                        double offset;
+                        if (EdgeAcross(gray, w, h, px, py, nx, ny, tx, ty, search, out offset))
+                            hits.Add(new Point2f((float)(px + nx * offset), (float)(py + ny * offset)));
+                    }
+
+                    if (hits.Count < 8)
+                        continue;
+
+                    Line2D line = Cv2.FitLine(hits, DistanceTypes.Huber, 0, 0.01, 0.01);
+                    lines[s] = new double[] { line.X1, line.Y1, line.Vx, line.Vy };
+                    sidesFitted++;
+                }
+
+                if (sidesFitted == 0)
+                    return box;
+
+                PointF[] corners = new PointF[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    PointF meet;
+                    if (!Intersect(lines[(i + 3) % 4], lines[i], out meet))
+                        return box;
+                    double ex = meet.X - box[i].X;
+                    double ey = meet.Y - box[i].Y;
+                    // A corner that jumps well past the search band means a side locked onto something else.
+                    if (ex * ex + ey * ey > 9 * search * search)
+                        return box;
+                    corners[i] = meet;
+                }
+
+                fitted = sidesFitted;
+                return corners;
+            }
+            catch (Exception)
+            {
+                return box;
+            }
+        }
+
+
+        // Brightness profile across the edge, averaged over a short strip along it. The board is the bright
+        // side, so the edge is a steep drop going outward. The innermost strong drop wins, which keeps the top
+        // face's edge rather than a lit side face or a shadow beyond it. The rough box can include the side
+        // face, so the profile starts twice as far inside as it ends outside.
+        static bool EdgeAcross(byte[] gray, int w, int h, double px, double py, double nx, double ny,
+            double tx, double ty, double search, out double offset)
+        {
+            offset = 0;
+            int reach = Math.Max(3, (int)Math.Ceiling(search));
+            int inside = 2 * reach;
+            int count = inside + reach + 1;
+            double[] profile = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                double o = i - inside;
+                double sum = 0;
+                for (int j = -2; j <= 2; j++)
+                {
+                    double value = Sample(gray, w, h, px + nx * o + tx * j, py + ny * o + ty * j);
+                    if (value < 0)
+                        return false;
+                    sum += value;
+                }
+
+                profile[i] = sum / 5.0;
+            }
+
+            double[] slope = new double[count];
+            double steepest = 0;
+            for (int i = 1; i < count - 1; i++)
+            {
+                slope[i] = 0.5 * (profile[i + 1] - profile[i - 1]);
+                if (-slope[i] > steepest)
+                    steepest = -slope[i];
+            }
+
+            // Grey levels per pixel. Below this it is grain or noise, not the board's edge.
+            if (steepest < 4)
+                return false;
+
+            // Wood to floor, from the ends of the profile.
+            double contrast = Mean(profile, 0, 4) - Mean(profile, count - 5, count - 1);
+            if (contrast < 20)
+                return false;
+
+            int best = -1;
+            for (int i = 2; i < count - 2; i++)
+            {
+                if (-slope[i] < 0.5 * steepest || slope[i] > slope[i - 1] || slope[i] > slope[i + 1])
+                    continue;
+                // A real edge stays darker past the drop. A grain line or pitch streak comes back up.
+                double step = Mean(profile, i - 8, i - 3) - Mean(profile, i + 3, i + 8);
+                if (step < 0.25 * contrast)
+                    continue;
+                best = i;
+                break;
+            }
+
+            if (best < 0)
+                return false;
+
+            double y0 = slope[best - 1];
+            double y1 = slope[best];
+            double y2 = slope[best + 1];
+            double denom = y0 - 2 * y1 + y2;
+            double shift = Math.Abs(denom) > 1e-9 ? 0.5 * (y0 - y2) / denom : 0;
+            shift = Math.Max(-0.5, Math.Min(0.5, shift));
+            offset = best - inside + shift;
+            return true;
+        }
+
+
+        // Average of profile[from..to], clipped to the ends.
+        static double Mean(double[] values, int from, int to)
+        {
+            from = Math.Max(0, from);
+            to = Math.Min(values.Length - 1, to);
+            double sum = 0;
+            for (int i = from; i <= to; i++)
+                sum += values[i];
+            return to >= from ? sum / (to - from + 1) : 0;
+        }
+
+
+        static double Sample(byte[] gray, int w, int h, double x, double y)
+        {
+            if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1)
+                return -1;
+            int x0 = (int)x;
+            int y0 = (int)y;
+            double fx = x - x0;
+            double fy = y - y0;
+            int i = y0 * w + x0;
+            return gray[i] * (1 - fx) * (1 - fy) + gray[i + 1] * fx * (1 - fy)
+                + gray[i + w] * (1 - fx) * fy + gray[i + w + 1] * fx * fy;
+        }
+
+
+        static bool Intersect(double[] l1, double[] l2, out PointF meet)
+        {
+            meet = PointF.Empty;
+            double cross = l1[2] * l2[3] - l1[3] * l2[2];
+            double n1 = Math.Sqrt(l1[2] * l1[2] + l1[3] * l1[3]);
+            double n2 = Math.Sqrt(l2[2] * l2[2] + l2[3] * l2[3]);
+            if (n1 < 1e-9 || n2 < 1e-9 || Math.Abs(cross) < 1e-3 * n1 * n2)
+                return false;
+            double s = ((l2[0] - l1[0]) * l2[3] - (l2[1] - l1[1]) * l2[2]) / cross;
+            meet = new PointF((float)(l1[0] + s * l1[2]), (float)(l1[1] + s * l1[3]));
+            return true;
+        }
+
+
         public static PointF Map(double[] h, PointF p)
         {
             double x = h[0] * p.X + h[1] * p.Y + h[2];

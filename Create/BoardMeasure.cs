@@ -147,6 +147,10 @@ namespace SpruceBeetle.Create
                         return result;
                     }
 
+                    // The rough box sits on the small image's pixels. Look a few of them either side for the real edge.
+                    int fitted;
+                    box = MarkerScale.FitEdges(source, box, Math.Max(8.0, 4.0 * toFull), out fitted);
+
                     result.Mappings = mappings;
                     result.MarkerCount = mappings.Length;
                     result.Corners = box;
@@ -155,7 +159,8 @@ namespace SpruceBeetle.Create
                     result.InchesPerPixel = 0;
                     result.Message = mappings.Length + (mappings.Length == 1 ? " marker. " : " markers. ")
                         + Math.Min(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in by "
-                        + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in";
+                        + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in. "
+                        + (fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.");
                     return result;
                 }
 

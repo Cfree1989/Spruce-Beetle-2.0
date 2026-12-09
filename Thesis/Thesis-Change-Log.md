@@ -50,6 +50,31 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-09 — feature: Fit the board's edges on the full photo in Measure
+**Motivation:** The marker result was 3.57 × 13.19 in for a board taped at 3.5 × 13.0625 in. The outline came from a wood mask on a copy of the photo shrunk to 700 px wide (about 0.03 in per mask pixel). It was drawn as the smallest rotated rectangle around the mask's edge pixels, so it sat on whole mask pixels and one stray pale pixel could push it out. Online research (an OpenCV sub-pixel gauging tutorial; the upcycling-timber and remnant-x repos) pointed to fitting a straight line to each edge on the full-resolution image.
+**Files:** `Create/MarkerScale.cs`, `Create/BoardMeasure.cs`
+**Before → after:** Corners = rotated rectangle around the 700 px mask → that rectangle is now only a starting guess. New `MarkerScale.FitEdges` samples 20–200 brightness profiles across each side on the full photo, over the middle 80% of the side. Each profile runs twice as far inside the rough edge as outside (the search is 4 mask pixels, at least 8 photo pixels), averaged over a 5 px strip. The innermost steep bright-to-dark drop is the edge, but only if the brightness stays at least a quarter of the wood-to-floor contrast lower past it, so grain lines and pitch streaks are skipped. The drop is placed between pixels with a parabola. Each side gets a `Cv2.FitLine` with the Huber setting, which down-weights stray points, and corners are where neighbouring lines meet. A side with fewer than 8 good profiles keeps its rough position. If any corner moves more than 3 search widths, the whole fit is dropped. The status line now ends with "All 4 edges fitted." or "N of 4 edges fitted, the rest are rough." Only the marker path changed. The framing-square fallback is unchanged.
+**Result:** Builds. Tested on synthetic 2000 × 1400 images: a bright tilted board blurred on a dark floor, with noise up to σ = 15 grey levels, and a rough box 12 px too big and tilted 0.3°. Results:
+- **Plain edges:** fitted width and length within 0.03 px of true; worst corner 0.13 px.
+- **Grain lines 7, 16, and 30 px inside the long edges:** same result; the lines were ignored.
+- **Rough box 8 px too small:** corrected to 0.02 px.
+- **Lit side face 12 px wide:** first version locked onto the side face's outer edge (312.7 × 1111.7 px for a 300 × 1100 px top). After widening the inside search and adding the stays-darker check: 300.02 × 1100.45 px.
+- **Still failing:** a 20 px side face, which is beyond the inside search. Also a 10 px rounded (eased) edge running smoothly into a lit side face, where there is no step between top and side to find. Both fall back to the side face's outer edge. Only the photo setup fixes that (2× lens, camera farther away and centered over the board).
+
+Not yet tested on a real photo or in Rhino.
+**Follow-ups:**
+- Re-measure the taped 3.5 × 13.0625 in board in Rhino and compare against 3.57 × 13.19 in.
+- Photograph the 6 in check bar at board height to separate scale error from outline error.
+- `Documentation/Component-Reference.md` (Measure) does not quote the status text and its corner-drag advice still holds. Add photo-setup advice there once the real-photo test shows whether side faces matter.
+
+### 2026-12-09 — docs: Rank the literature PDFs against the Fall 2026 work
+
+- **Motivation:** The literature folder had an index and a bibliography, and no record of which papers sit next to the column packing, the wood-only joints, and the photo measure.
+- **Files:** `Thesis/Literature/Relevance.md`, `Thesis/Literature/README.md`
+- **Before → after:** The 54 PDFs were listed by filename. `Relevance.md` now ranks them in four tiers against the proposal and the Fall 2026 workflow, and names five papers to read before the rest. The literature index links to that ranking.
+- **Result / observation:** Reisach 2023 and 2024 stay the baseline. The closest papers not yet in the proposal are Zanetti et al. 2024, Augustynowicz and Aigner 2023, Blum et al. 2025, and Bergsagel and Heisel 2023.
+- **Follow-ups:** Cite Zanetti et al. 2024, Han et al. 2023, Augustynowicz and Aigner 2023, Pedersen et al., and Bergsagel and Heisel 2023 when the literature review is drafted.
+
 ### 2026-12-07 — fix: Green corners can be grabbed on large photos
 **Motivation:** After switching to full-size phone photos, the green corners could not be dragged.
 **Files:** `Create/Measure_GH.cs`

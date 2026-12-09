@@ -4,6 +4,8 @@ Papers for the thesis on irregular timber, offcuts, scanning, and digital fabric
 
 The longer reference list is in [Bibliography.md](Bibliography.md). A file link under a citation means that PDF is in this folder. 37 of the 74 citations have one.
 
+How these PDFs relate to the Fall 2026 column, joinery, and measuring work is in [Relevance.md](Relevance.md).
+
 | File | Paper |
 | --- | --- |
 | [3dp-lattices-for-nonstandard-wood.pdf](3dp-lattices-for-nonstandard-wood.pdf) | Developing Resource-Informed Lightweight Lattice Systems: Hybrid of 3D Printable Lattice and 3D Scanned Non-Standard Wood. Edgar Humberto Montejano Hernandez and Sina Mostafavi, Texas Tech University. |
