@@ -50,6 +50,115 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-09 — feature: One marker mapping for all markers; edge rule keeps rounded and shaded edges
+**Motivation:** Phone photo `IMG_4876.jpg` (3213 × 5712) of a board taped at 3.43 × 14.875 in, markers on 2×4 spacers. The window read 3.39 × 15.52 in: 0.04 in narrow, 0.65 in long. The error was not uniform, so it was not a printed-marker-size problem.
+**Diagnosis on that photo:**
+
+| What was checked | Result |
+|---|---|
+| Each marker's own mapping | 3.09 × 14.05, 3.27 × 15.40, 3.45 × 15.61, 3.40 × 15.45 in (the median was used) |
+| Marker size in the photo | 358–371 px per side (about 182 px/in) |
+| One mapping fitted to all four markers (test script) | 3.30 × 14.74 in, markers within 0.009 in rms of 2 in squares |
+| Profiles across the fitted outline, top end | Line 19 px inside the real end. Band RGB (178, 154, 122), same as the board just inside (186, 159, 124) and unlike the concrete (195, 182, 164), so it is the board's shaded end. The real edge is where the spacer's shadow starts (brightness 64). The rough box stopped short because the shaded end failed the wood test, and the search reached only 18 px outward. |
+| Profiles, left long side | Brightness falls gradually over about 18 px (the rounded arris). The band is wood-coloured (221, 185, 141), but the innermost-drop rule stopped at the start of the rounding. |
+
+**Files:** `Create/MarkerScale.cs`, `Create/BoardMeasure.cs`, `Documentation/Component-Reference.md`
+**Before → after:**
+- **One mapping for all markers:** median of per-marker mappings → `MarkerScale.JointMapping`, used with 2 or more markers. It alternates up to 200 times:
+  - map all corners with the current mapping (it starts from the largest marker's own),
+  - fit a 2 in square to each marker's mapped corners by rotation and translation only,
+  - refit one mapping (`Cv2.FindHomography`, least squares) from all 16 corners to those squares.
+  
+  It falls back to per-marker mappings if the rms misfit is over 0.1 in. `Find` now also outputs that misfit. The status line reads "N markers, off square by X in." or "N markers disagree, so each was used alone."
+- **Edge search:** reaches 2× the search distance outward as well as inward (was 1× outward).
+- **Edge profile and rule:** brightness alone → brightness + (r − b), so pine stands out from grey concrete of equal brightness. Innermost strong drop → outermost strong drop that has wood colour on its inner side ((r − b) ≥ 0.25 × brightness over 3–8 px inside). It falls back to the innermost drop if none qualifies (very pale wood).
+- **Known trade-off:** a lit side face now counts as board. It only shows when the board is off-centre, so the docs say to keep the board near the middle of the frame.
+
+**Result:** Builds.
+
+| Step | `IMG_4876.jpg` reading | Error |
+|---|---|---|
+| Before | 3.39 × 15.52 in | −0.04 / +0.65 |
+| After the joint mapping and the wider search | 3.27 × 14.90 in | −0.16 / +0.025 |
+| After the edge rule | 3.35 × 14.90 in | −0.08 / +0.025 |
+
+All 4 edges fitted.
+
+Synthetic 3.5 × 13.0625 in board: 3.501 × 13.065 in sharp, dim, or with pine spacers. With a 15% perspective squeeze it reads 3.501 × 13.070 in, where single markers alone gave 12.94 to 13.13 in.
+
+The remaining width shortfall is the rounded left arris. The line sits on the steepest part of an 18 px roll-off, and the foot is about 9 px further out. Placing edges at the foot (10% above floor level) would give about 3.41 × 14.93 in on this photo, but it is tuned on one photo, so it was not done.
+**Follow-ups:**
+- Photograph 3–5 boards of known size, including sawn and eased edges, before choosing an edge-position rule.
+- Webcam: still not finding the board. Needs a frame or status text to diagnose.
+
+### 2026-12-09 — feature: Measure finds the board under any light, skips spacer boards, and takes a click
+**Motivation:** User's webcam test (screenshot): markers stood on pine boards used as spacers, dim warm light. The window outlined a 2.11 × 5.41 in sliver of a spacer board ("2 of 4 edges fitted"). Sampling the screenshot showed:
+- **Colours:** the board was RGB (175, 150, 84), and only 2% of its pixels passed the fixed wood test (r > 190, g > 165, b > 130, lum > 160). The one patch that passed (26%) was a lit streak on the left spacer board.
+- **Camera list:** the camera box showed "AForge.Video.DirectShow.FilterInfo" instead of the camera's name.
+
+**Files:** `Create/BoardMeasure.cs`, `Create/MarkerScale.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+**Before → after:**
+- **Wood test:** fixed colour numbers only → also an adaptive test.
+  - Otsu's threshold on brightness, leaving out fixed-white pixels and each marker grown 1.4× about its centre. Used only when the two groups' averages are at least 25 grey levels apart.
+  - Pixels above the threshold are pine if (r − b) ≥ 0.25 × brightness (and r + 15 > g), otherwise paper.
+  - The old fixed test is kept as well (either one counts).
+- **Board choice:** largest bridged blob → pieces of wood are labelled separately.
+  - Wood within 2 px of paper connected to a marker (flood-filled from the marker, at most 2 marker widths out) is a spacer.
+  - With markers, the board is the non-spacer piece nearest the centre of the markers, among pieces at least 15% of the largest. Without markers it is the largest piece. If every piece is a spacer, the code falls back to them and says so.
+- **Bridging pitch streaks:** grew the whole mask 6 px → grows from the chosen piece only (6 px per round, up to 8 rounds, never across paper). It joins only non-spacer pieces of at least max(20 px, 1/20 of the chosen piece), so it cannot hop across floor specks.
+- **New lit-floor split:** if the chosen piece splits under Otsu on brightness + (r − b) with the averages at least 40 apart and each group 10–90% of the pixels, keep the high group's piece nearest the seed. Up to 2 rounds.
+- **Click to choose:** clicking the picture away from a corner measures the wood under or nearest the click (within 15 small-image px) and keeps that choice for later webcam frames. **Detect**, a new photo, or a new camera clears it. A click or Detect discards a measurement already running.
+- **Webcam:** uses the camera's largest frame size and shows "name at W x H". The camera box now shows the camera's name. `MarkerScale.Find` also returns the marker corners in photo pixels.
+
+**Result:** Builds. On a crop of the user's screenshot (613 × 458 px, a screen copy of the webcam frame):
+- **First version** (adaptive test and spacers only): it picked the middle board but outlined 11.0 × 15.0 in. A pool of lit concrete in front of the board (RGB about 123–136, 111–124, 70–84; brightness 110–123 against the board's 153) passed the threshold and was joined to the board. Limiting joins to non-specks did not help (11.0 × 15.7 in), because that floor was one solid patch touching the board.
+- **With the lit-floor split** (board score about 244, floor about 165–175): the outline hugs the middle board, all 4 edges are fitted, and it reads 3.27 × 15.15 in. Clicking the board gives the same result. The board's true size is not known here, and the frame is a screen copy at about 22 px/in, so this checks which board is picked, not accuracy.
+
+Synthetic 4032 × 3024 board, 3.5 × 13.0625 in, reads 3.501 × 13.065 in in all four cases: bright or dim warm colours, with or without a pine strip under each marker. (My first synthetic spacer layout drew strips across the board itself, which joined them. That was a test error and was redrawn.)
+**Follow-ups:**
+- Retest with the real webcam at full resolution, and with a phone photo, on a board of known size.
+- If a lit floor still leaks in, even out the light or use a darker floor.
+
+### 2026-12-09 — fix: Refine marker corners on the full photo (removes +0.2 to +0.6% scale bias)
+**Motivation:** In the synthetic check from the freeze fix below, the outline was exact but every marker read the board large (3.512 × 13.127 in for 3.5 × 13.0625 in).
+**Files:** `Create/MarkerScale.cs`
+**Before → after:**
+- **Before:** Marker corners were found and sub-pixel refined only on the copy shrunk to 1600 px wide, then divided by the shrink factor.
+- **Coordinate conversion:** Corners are now converted from the small copy's pixel centres to the photo's pixel centres (`(x + 0.5) / shrink - 0.5`). This only shifts them and does not change scale.
+- **New `RefineCorners`:** runs `Cv2.CornerSubPix` again on a grey crop of the full photo around each marker.
+  - The window is about 5 small-copy pixels (5 / shrink photo pixels), kept within half a marker cell.
+  - It stops after 40 iterations or 0.001 px.
+  - If any corner moves more than 2 small-copy pixels, that marker keeps its unrefined corners.
+- **Unchanged:** photos 1600 px wide or smaller.
+
+**Result:** Builds. Synthetic 4032 × 3024 photo, four generated `DICT_4X4_50` markers (2.00 in = 270 px), 3.5 × 13.0625 in board tilted 7°:
+
+| Photo | Reading (in) | Per-marker spread |
+|---|---|---|
+| Sharp | 3.501 × 13.065 | all four the same |
+| Blurred (drawn at 3× and shrunk) | 3.501 × 13.066 | all four the same |
+| Blurred, noise σ = 6 | 3.498 × 13.060 | 3.498–3.499 × 13.057–13.067 |
+
+Before this change it read 3.512 × 13.127, with the four markers spread over 3.506–3.524 × 13.111–13.142. That earlier run drew the markers unscaled and without blur, so the scenes are close but not identical. Full measurement took 185–225 ms. Not yet tested on a real photo.
+**Follow-ups:**
+- Re-measure the taped 3.5 × 13.0625 in board in Rhino. The earlier real result was 3.57 × 13.19 in, and this bias accounts for roughly 0.01 × 0.06 in of that.
+- Check the printed marker size with calipers (2.00 in).
+
+### 2026-12-09 — fix: Measure window froze after the edge-fit change
+**Motivation:** In Rhino, Open photo took two tries. After opening a second photo, the Measure window stopped repainting and would not close.
+**Files:** `Create/Measure_GH.cs`, `Create/MarkerScale.cs`
+**Before → after:**
+- **Cause:** A 250 ms timer re-measured the current picture on Rhino's main thread every tick, even for an unchanged still photo. The first edge-fit version converted the whole full-size photo to grey on every tick. Once a measurement took longer than the tick, the window had no free time to handle clicks or close.
+- **One measurement per picture:** A still photo is now measured once when opened, and a webcam only when a new frame arrives. Detect forces a new measurement.
+- **Background measuring:** Measurement runs on a background thread, one at a time. The result is applied on the window's thread, and it is dropped if a different photo or camera was chosen in the meantime.
+- **Photo loading:** The photo is copied into memory when opened, so the file is released and the background copy shares nothing with the image being drawn. An unreadable file shows a message.
+- **Smaller grey copy:** `FitEdges` converts only the rectangle around the rough box (plus 3 search widths) to grey, using `Bitmap.Clone(rect, 24bpp)` instead of a resampled full-photo copy.
+
+**Result:** Builds. On a synthetic 4032 × 3024 photo with four generated `DICT_4X4_50` markers (2.00 in = 270 px) and a 3.5 × 13.0625 in board, the whole `BoardMeasure.FromBitmap` took 165–200 ms. The fitted outline was 472.5 × 1763.5 px against a true 472.5 × 1763.4 px (exact at 135 px/in). The reported size was 3.512 × 13.127 in. All four per-marker answers read large (3.506–3.524 × 13.111–13.142 in), so on a perfect image the remaining error is in the marker scale (+0.2 to +0.6%), not the outline. A likely cause is that marker corners are found on the copy shrunk to 1600 px. Not yet tested in Rhino.
+**Follow-ups:**
+- Refine the marker corners on the full-resolution image and re-run the synthetic check.
+- Re-test Open photo in Rhino, including the two-tries issue.
+
 ### 2026-12-09 — feature: Fit the board's edges on the full photo in Measure
 **Motivation:** The marker result was 3.57 × 13.19 in for a board taped at 3.5 × 13.0625 in. The outline came from a wood mask on a copy of the photo shrunk to 700 px wide (about 0.03 in per mask pixel). It was drawn as the smallest rotated rectangle around the mask's edge pixels, so it sat on whole mask pixels and one stray pale pixel could push it out. Online research (an OpenCV sub-pixel gauging tutorial; the upcycling-timber and remnant-x repos) pointed to fitting a straight line to each edge on the full-resolution image.
 **Files:** `Create/MarkerScale.cs`, `Create/BoardMeasure.cs`

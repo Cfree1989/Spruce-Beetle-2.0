@@ -241,6 +241,14 @@ namespace SpruceBeetle.Create
         BoardMeasure _measure;
         int _drag = -1;
         bool _holdCorners;
+        // A new frame bumps _frameVersion. A new photo, camera, click or Detect bumps _sourceVersion, so an
+        // answer still on its way for the old request is thrown away instead of drawn.
+        int _frameVersion;
+        int _sourceVersion;
+        int _measuredVersion = -1;
+        bool _busy;
+        // A click on the board, in photo pixels. Kept for later webcam frames until Detect or a new picture.
+        PointF? _pick;
 
 
         public MeasureWindow(Measure_GH component)
@@ -269,6 +277,7 @@ namespace SpruceBeetle.Create
             _cameras.Left = 8;
             _cameras.Top = 8;
             _cameras.Width = 280;
+            _cameras.DisplayMember = "Name";
             _cameras.SelectedIndexChanged += OnCameraChanged;
 
             Button photo = new Button();
@@ -283,7 +292,14 @@ namespace SpruceBeetle.Create
             reset.Left = 404;
             reset.Top = 7;
             reset.Width = 80;
-            reset.Click += delegate { _holdCorners = false; MeasureFrame(); };
+            reset.Click += delegate
+            {
+                _holdCorners = false;
+                _pick = null;
+                _sourceVersion++;
+                _measuredVersion = -1;
+                MeasureFrame();
+            };
 
             Button accept = new Button();
             accept.Text = "Accept";
@@ -364,7 +380,32 @@ namespace SpruceBeetle.Create
 
             StopCamera();
             _holdCorners = false;
+            _pick = null;
+            _sourceVersion++;
             _camera = new VideoCaptureDevice(device.MonikerString);
+
+            // Cameras often start at 640 x 480, about 0.05 in per pixel across a board. Ask for the most pixels.
+            VideoCapabilities best = null;
+            try
+            {
+                foreach (VideoCapabilities option in _camera.VideoCapabilities)
+                {
+                    long pixels = (long)option.FrameSize.Width * option.FrameSize.Height;
+                    if (best == null || pixels > (long)best.FrameSize.Width * best.FrameSize.Height)
+                        best = option;
+                }
+            }
+            catch (Exception)
+            {
+                best = null;
+            }
+
+            if (best != null)
+            {
+                _camera.VideoResolution = best;
+                _status.Text = device.Name + " at " + best.FrameSize.Width + " x " + best.FrameSize.Height + ".";
+            }
+
             _camera.NewFrame += OnNewFrame;
             _camera.Start();
         }
@@ -383,6 +424,7 @@ namespace SpruceBeetle.Create
             {
                 Bitmap previous = _frame;
                 _frame = copy;
+                _frameVersion++;
                 if (previous != null)
                     previous.Dispose();
                 _picture.Invalidate();
@@ -400,32 +442,104 @@ namespace SpruceBeetle.Create
 
                 StopCamera();
                 _holdCorners = false;
+                _pick = null;
+                Bitmap loaded;
+                try
+                {
+                    // Copied into memory so the file is let go and a clone for measuring shares nothing with it.
+                    using (Bitmap file = new Bitmap(dialog.FileName))
+                        loaded = new Bitmap(file);
+                }
+                catch (Exception ex)
+                {
+                    _status.Text = "Could not open the photo. " + ex.Message;
+                    return;
+                }
+
                 Bitmap previous = _frame;
-                _frame = new Bitmap(dialog.FileName);
+                _frame = loaded;
+                _frameVersion++;
+                _sourceVersion++;
+                _corners = null;
+                _measure = null;
                 if (previous != null)
                     previous.Dispose();
+                _status.Text = "Measuring the photo...";
                 MeasureFrame();
                 _picture.Invalidate();
             }
         }
 
 
+        // Runs off the window's thread so a large photo cannot freeze it. The timer calls this four times a
+        // second, but a picture is only measured once, and only one measurement runs at a time.
         void MeasureFrame()
         {
-            Bitmap shot = null;
-            if (_frame != null)
-                shot = (Bitmap)_frame.Clone();
+            if (_busy)
+                return;
 
-            if (shot == null || _holdCorners)
+            if (_frame == null || _holdCorners)
             {
-                if (shot != null)
-                    shot.Dispose();
                 ShowNumbers(null);
                 return;
             }
 
-            BoardMeasure measured = BoardMeasure.FromBitmap(shot, _component.SquareInches);
-            shot.Dispose();
+            if (_measuredVersion == _frameVersion)
+                return;
+
+            Bitmap shot = (Bitmap)_frame.Clone();
+            int frameVersion = _frameVersion;
+            int sourceVersion = _sourceVersion;
+            double square = _component.SquareInches;
+            PointF? pick = _pick;
+            _busy = true;
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                BoardMeasure measured = null;
+                string error = null;
+                try
+                {
+                    measured = BoardMeasure.FromBitmap(shot, square, pick);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.GetType().Name + ": " + ex.Message;
+                }
+                finally
+                {
+                    shot.Dispose();
+                }
+
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                        BeginInvoke(new Action(delegate { ShowMeasure(measured, error, frameVersion, sourceVersion); }));
+                }
+                catch (InvalidOperationException)
+                {
+                    // The window closed while measuring.
+                }
+            });
+        }
+
+
+        void ShowMeasure(BoardMeasure measured, string error, int frameVersion, int sourceVersion)
+        {
+            _busy = false;
+            if (IsDisposed || sourceVersion != _sourceVersion)
+                return;
+
+            _measuredVersion = frameVersion;
+            if (_holdCorners)
+                return;
+
+            if (error != null)
+            {
+                _status.Text = "Measuring failed. " + error;
+                return;
+            }
+
             _status.Text = measured.Message;
             if (!measured.Ok)
             {
@@ -485,13 +599,13 @@ namespace SpruceBeetle.Create
 
         void OnPictureDown(object sender, MouseEventArgs e)
         {
-            if (_corners == null || e.Button != MouseButtons.Left)
+            if (_frame == null || e.Button != MouseButtons.Left)
                 return;
 
             // Measured on screen, so a large phone photo is as easy to grab as a small camera frame.
             int hit = -1;
             double best = 16 * 16;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; _corners != null && i < 4; i++)
             {
                 Point onScreen = ToControl(_corners[i]);
                 double dx = onScreen.X - e.X;
@@ -508,7 +622,16 @@ namespace SpruceBeetle.Create
             {
                 _drag = hit;
                 _holdCorners = true;
+                return;
             }
+
+            // Anywhere else: measure the board under the click.
+            _pick = ToImage(e.Location);
+            _holdCorners = false;
+            _sourceVersion++;
+            _measuredVersion = -1;
+            _status.Text = "Measuring the board you clicked...";
+            MeasureFrame();
         }
 
 

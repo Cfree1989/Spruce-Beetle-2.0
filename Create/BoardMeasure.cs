@@ -23,6 +23,14 @@ namespace SpruceBeetle.Create
 
         public static BoardMeasure FromBitmap(Bitmap source, double squareInches)
         {
+            return FromBitmap(source, squareInches, null);
+        }
+
+
+        // Pick, when set, is a point on the wanted board in photo pixels. Without it the board is the piece of
+        // wood nearest the middle of the markers, leaving out wood that a marker sits on.
+        public static BoardMeasure FromBitmap(Bitmap source, double squareInches, PointF? pick)
+        {
             BoardMeasure result = new BoardMeasure();
             result.Corners = new PointF[4];
             if (source == null)
@@ -32,8 +40,10 @@ namespace SpruceBeetle.Create
             }
 
             double[][] mappings;
+            PointF[][] quads;
+            double markerFit;
             string markerError;
-            bool markers = MarkerScale.Find(source, out mappings, out markerError);
+            bool markers = MarkerScale.Find(source, out mappings, out quads, out markerFit, out markerError);
 
             if (!markers && squareInches <= 0)
             {
@@ -69,40 +79,132 @@ namespace SpruceBeetle.Create
 
                 Dilate(white, w, h);
 
-                bool[] board = new bool[w * h];
-                for (int i = 0; i < board.Length; i++)
+                // Each marker and a rim around it, in small-image pixels. Never wood, and left out of the threshold.
+                bool[] markerZone = new bool[w * h];
+                List<PointF[]> zones = new List<PointF[]>();
+                PointF seed = new PointF(w / 2f, h / 2f);
+                if (markers)
+                {
+                    float sx = 0;
+                    float sy = 0;
+                    foreach (PointF[] quad in quads)
+                    {
+                        PointF[] zone = Grow(quad, scale, 1.4);
+                        zones.Add(zone);
+                        FillQuad(markerZone, w, h, zone);
+                        PointF c = Centre(zone);
+                        sx += c.X;
+                        sy += c.Y;
+                    }
+
+                    seed = new PointF(sx / quads.Length, sy / quads.Length);
+                }
+
+                // Wood is brighter than the floor, but how bright depends on the light and the camera. Split this
+                // picture's brightness into floor and not-floor, then tell paper from pine by colour: paper is
+                // nearly grey, pine is orange for its brightness.
+                int[] brightness = new int[w * h];
+                bool[] counted = new bool[w * h];
+                for (int i = 0; i < brightness.Length; i++)
+                {
+                    brightness[i] = lum[i];
+                    counted[i] = !white[i] && !markerZone[i];
+                }
+
+                double separation;
+                double brightShare;
+                int threshold = OtsuThreshold(brightness, 256, counted, out separation, out brightShare);
+                bool adaptive = separation >= 25;
+
+                bool[] paper = new bool[w * h];
+                bool[] wood = new bool[w * h];
+                for (int i = 0; i < wood.Length; i++)
                 {
                     int r = rgb[i * 3];
                     int gch = rgb[i * 3 + 1];
                     int b = rgb[i * 3 + 2];
-                    // Pale pine: bright and yellow. The concrete in the shop photos is darker and less yellow.
                     int yellow = r - b;
-                    board[i] = !white[i] && r > 190 && gch > 165 && b > 130 && yellow > 40 && r + 15 > gch && lum[i] > 160;
+                    bool bright = adaptive && lum[i] >= threshold;
+                    bool orange = yellow >= 0.25 * lum[i];
+                    paper[i] = white[i] || markerZone[i] || (bright && !orange);
+                    // The fixed test: pale pine in a well-lit phone photo, on concrete that is darker and less yellow.
+                    bool pine = r > 190 && gch > 165 && b > 130 && yellow > 40 && r + 15 > gch && lum[i] > 160;
+                    wood[i] = !paper[i] && (pine || (bright && orange && r + 15 > gch));
                 }
 
-                // A pitch streak can split the board. Bridge a narrow gap, but do not cross the square.
-                // The bridge grows into the floor, so the box is the wood pixels inside that blob, not the grown edge.
-                bool[] wood = (bool[])board.Clone();
-                for (int pass = 0; pass < 6; pass++)
-                    DilateInto(board, white, w, h);
+                int[] labels = new int[wood.Length];
+                List<int> areas = Label(wood, w, h, labels);
 
-                int[] labels = new int[board.Length];
-                int blob;
-                int area;
-                if (!LargestBlob(board, w, h, labels, out blob, out area) || area < 80)
+                bool[] spacer = new bool[areas.Count];
+                if (markers)
+                    MarkSpacers(paper, labels, w, h, zones, spacer);
+
+                int chosen;
+                bool onlySpacers = false;
+                if (pick.HasValue)
                 {
-                    result.Message = "No board found. Use a dark floor and keep the square in frame.";
-                    return result;
+                    chosen = LabelNear(labels, w, h, pick.Value.X * scale, pick.Value.Y * scale, 15);
+                    if (chosen == 0)
+                    {
+                        result.Message = "No wood where you clicked. Click on the board itself.";
+                        return result;
+                    }
                 }
+                else
+                {
+                    chosen = PickBoard(labels, areas, spacer, w, markers ? (PointF?)seed : null, out onlySpacers);
+                    if (chosen == 0)
+                    {
+                        result.Message = markers
+                            ? "No board found. Keep the board apart from the marker sheets, or click on it."
+                            : "No board found. Use a dark floor and keep the square in frame.";
+                        return result;
+                    }
+                }
+
+                bool[] member = JoinPieces(labels, areas, chosen, spacer, paper, w, h);
+
+                // A lit patch of floor can pass the threshold and run into the board. Pine is brighter and more
+                // orange than that floor, so if the piece splits cleanly into two groups on brightness plus
+                // orange, keep the board's group. A plain board with grain does not split this cleanly.
+                int[] score = new int[w * h];
+                for (int i = 0; i < score.Length; i++)
+                    score[i] = Math.Max(0, Math.Min(511, lum[i] + rgb[i * 3] - rgb[i * 3 + 2]));
+                for (int round = 0; round < 2; round++)
+                {
+                    double split;
+                    double share;
+                    int cut = OtsuThreshold(score, 512, member, out split, out share);
+                    if (split < 40 || share < 0.1 || share > 0.9)
+                        break;
+
+                    bool[] upper = new bool[member.Length];
+                    for (int i = 0; i < member.Length; i++)
+                        upper[i] = member[i] && score[i] >= cut;
+                    int[] upperLabels = new int[member.Length];
+                    List<int> upperAreas = Label(upper, w, h, upperLabels);
+                    bool[] none = new bool[upperAreas.Count];
+                    bool unused;
+                    int core = pick.HasValue
+                        ? LabelNear(upperLabels, w, h, pick.Value.X * scale, pick.Value.Y * scale, 15)
+                        : PickBoard(upperLabels, upperAreas, none, w, markers ? (PointF?)seed : null, out unused);
+                    if (core == 0 || upperAreas[core] < 80)
+                        break;
+                    member = JoinPieces(upperLabels, upperAreas, core, none, paper, w, h);
+                }
+
+                string note = pick.HasValue
+                    ? " Clicked board."
+                    : onlySpacers ? " Every piece of wood touches a marker sheet. Click the board if this is the wrong one." : "";
 
                 int minX = w;
                 int minY = h;
                 int maxX = -1;
                 int maxY = -1;
                 int woodCount = 0;
-                for (int i = 0; i < wood.Length; i++)
+                for (int i = 0; i < member.Length; i++)
                 {
-                    if (!wood[i] || labels[i] != blob)
+                    if (!member[i])
                         continue;
                     int x = i % w;
                     int y = i / w;
@@ -124,14 +226,14 @@ namespace SpruceBeetle.Create
                     // Every wood pixel in the board, as pixel corners in full-size image coordinates.
                     double toFull = 1.0 / scale;
                     List<PointF> points = new List<PointF>();
-                    for (int i = 0; i < wood.Length; i++)
+                    for (int i = 0; i < member.Length; i++)
                     {
-                        if (!wood[i] || labels[i] != blob)
+                        if (!member[i])
                             continue;
                         int px = i % w;
                         int py = i / w;
                         bool edge = px == 0 || py == 0 || px == w - 1 || py == h - 1
-                            || !wood[i - 1] || !wood[i + 1] || !wood[i - w] || !wood[i + w];
+                            || !member[i - 1] || !member[i + 1] || !member[i - w] || !member[i + w];
                         if (!edge)
                             continue;
                         points.Add(new PointF((float)(px * toFull), (float)(py * toFull)));
@@ -152,15 +254,21 @@ namespace SpruceBeetle.Create
                     box = MarkerScale.FitEdges(source, box, Math.Max(8.0, 4.0 * toFull), out fitted);
 
                     result.Mappings = mappings;
-                    result.MarkerCount = mappings.Length;
+                    result.MarkerCount = quads.Length;
                     result.Corners = box;
                     result.PlanSize(box, out result.PlanWidth, out result.PlanHeight);
                     result.Ok = true;
                     result.InchesPerPixel = 0;
-                    result.Message = mappings.Length + (mappings.Length == 1 ? " marker. " : " markers. ")
+                    string markerText = quads.Length == 1
+                        ? "1 marker. "
+                        : mappings.Length == 1
+                            ? quads.Length + " markers, off square by " + markerFit.ToString("0.000") + " in. "
+                            : quads.Length + " markers disagree, so each was used alone. ";
+                    result.Message = markerText
                         + Math.Min(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in by "
                         + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in. "
-                        + (fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.");
+                        + (fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.")
+                        + note;
                     return result;
                 }
 
@@ -207,7 +315,8 @@ namespace SpruceBeetle.Create
                 result.Message = result.PlanWidth.ToString("0.00") + " in by " + result.PlanHeight.ToString("0.00") + " in. "
                     + (markerError == null
                         ? "No markers found, so the square was used."
-                        : "OpenCV failed (" + markerError + "), so the square was used.");
+                        : "OpenCV failed (" + markerError + "), so the square was used.")
+                    + note;
                 return result;
             }
         }
@@ -319,10 +428,347 @@ namespace SpruceBeetle.Create
         }
 
 
-        static bool LargestBlob(bool[] mask, int w, int h, int[] labels, out int label, out int area)
+        // Value that best splits the used pixels into a low and a high group (Otsu's method). Values run from 0 to
+        // bins - 1. Separation is how far apart the two groups' averages are, share is the high group's part of
+        // the pixels. Pixels at or above the returned value are the high group.
+        static int OtsuThreshold(int[] values, int bins, bool[] use, out double separation, out double share)
         {
-            label = 0;
-            area = 0;
+            separation = 0;
+            share = 0;
+            long[] histogram = new long[bins];
+            long count = 0;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (!use[i])
+                    continue;
+                histogram[values[i]]++;
+                count++;
+            }
+
+            if (count == 0)
+                return bins;
+
+            double total = 0;
+            for (int t = 0; t < bins; t++)
+                total += t * (double)histogram[t];
+
+            double darkSum = 0;
+            long darkCount = 0;
+            double bestSpread = -1;
+            int best = bins - 1;
+            for (int t = 0; t < bins; t++)
+            {
+                darkCount += histogram[t];
+                if (darkCount == 0)
+                    continue;
+                long brightCount = count - darkCount;
+                if (brightCount == 0)
+                    break;
+                darkSum += t * (double)histogram[t];
+                double darkMean = darkSum / darkCount;
+                double brightMean = (total - darkSum) / brightCount;
+                double spread = (double)darkCount * brightCount * (brightMean - darkMean) * (brightMean - darkMean);
+                if (spread > bestSpread)
+                {
+                    bestSpread = spread;
+                    best = t;
+                    separation = brightMean - darkMean;
+                    share = (double)brightCount / count;
+                }
+            }
+
+            return best + 1;
+        }
+
+
+        // The chosen piece plus any piece across a narrow gap (a pitch streak can split a board), not across
+        // paper. Wood that a marker sits on is only joined if the chosen piece is one. Specks are not joined,
+        // or the outline can hop across a lit floor from one speck to the next.
+        static bool[] JoinPieces(int[] labels, List<int> areas, int chosen, bool[] spacer, bool[] paper, int w, int h)
+        {
+            bool[] joined = new bool[areas.Count];
+            joined[chosen] = true;
+            int speck = Math.Max(20, areas[chosen] / 20);
+            for (int round = 0; round < 8; round++)
+            {
+                bool[] grown = new bool[labels.Length];
+                for (int i = 0; i < labels.Length; i++)
+                    grown[i] = labels[i] != 0 && joined[labels[i]];
+                for (int pass = 0; pass < 6; pass++)
+                    DilateInto(grown, paper, w, h);
+
+                bool added = false;
+                for (int i = 0; i < labels.Length; i++)
+                {
+                    int l = labels[i];
+                    if (l == 0 || joined[l] || !grown[i] || areas[l] < speck || (spacer[l] && !spacer[chosen]))
+                        continue;
+                    joined[l] = true;
+                    added = true;
+                }
+
+                if (!added)
+                    break;
+            }
+
+            bool[] member = new bool[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+                member[i] = labels[i] != 0 && joined[labels[i]];
+            return member;
+        }
+
+
+        // Paper joined to each marker, flooded out from the marker's rim but kept within two marker widths.
+        // Wood within two pixels of that paper has the marker sitting on it, so it is a spacer, not the board.
+        static void MarkSpacers(bool[] paper, int[] labels, int w, int h, List<PointF[]> zones, bool[] spacer)
+        {
+            bool[] sheet = new bool[paper.Length];
+            int[] queue = new int[paper.Length];
+            foreach (PointF[] zone in zones)
+            {
+                PointF c = Centre(zone);
+                double reach = 0;
+                for (int k = 0; k < 4; k++)
+                    reach = Math.Max(reach, Distance(zone[k], c));
+                reach *= 2;
+                int x0 = Math.Max(0, (int)(c.X - reach));
+                int x1 = Math.Min(w - 1, (int)(c.X + reach));
+                int y0 = Math.Max(0, (int)(c.Y - reach));
+                int y1 = Math.Min(h - 1, (int)(c.Y + reach));
+
+                int head = 0;
+                int tail = 0;
+                for (int y = y0; y <= y1; y++)
+                {
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        int i = y * w + x;
+                        if (paper[i] && !sheet[i] && InQuad(zone, x + 0.5f, y + 0.5f))
+                        {
+                            sheet[i] = true;
+                            queue[tail++] = i;
+                        }
+                    }
+                }
+
+                while (head < tail)
+                {
+                    int i = queue[head++];
+                    int x = i % w;
+                    int y = i / w;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int nx = x + (k == 0 ? -1 : k == 1 ? 1 : 0);
+                        int ny = y + (k == 2 ? -1 : k == 3 ? 1 : 0);
+                        if (nx < x0 || nx > x1 || ny < y0 || ny > y1)
+                            continue;
+                        int n = ny * w + nx;
+                        if (!paper[n] || sheet[n])
+                            continue;
+                        sheet[n] = true;
+                        queue[tail++] = n;
+                    }
+                }
+            }
+
+            for (int i = 0; i < sheet.Length; i++)
+            {
+                if (!sheet[i])
+                    continue;
+                int x = i % w;
+                int y = i / w;
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        int nx = x + dx;
+                        int ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h)
+                            continue;
+                        int l = labels[ny * w + nx];
+                        if (l != 0)
+                            spacer[l] = true;
+                    }
+                }
+            }
+        }
+
+
+        // Without markers, the largest piece of wood. With markers, the piece nearest the middle of them, since
+        // they go around the board, among pieces at least 15% the size of the largest. Spacers are left out
+        // unless every piece is one.
+        static int PickBoard(int[] labels, List<int> areas, bool[] spacer, int w, PointF? seed, out bool onlySpacers)
+        {
+            onlySpacers = false;
+            int largest = 0;
+            for (int l = 1; l < areas.Count; l++)
+            {
+                if (!spacer[l] && areas[l] > largest)
+                    largest = areas[l];
+            }
+
+            if (largest < 80)
+            {
+                onlySpacers = true;
+                largest = 0;
+                for (int l = 1; l < areas.Count; l++)
+                    largest = Math.Max(largest, areas[l]);
+            }
+
+            if (largest < 80)
+                return 0;
+
+            double smallest = Math.Max(80, 0.15 * largest);
+            bool[] candidate = new bool[areas.Count];
+            for (int l = 1; l < areas.Count; l++)
+                candidate[l] = areas[l] >= smallest && (onlySpacers || !spacer[l]);
+
+            int best = 0;
+            if (seed == null)
+            {
+                for (int l = 1; l < areas.Count; l++)
+                {
+                    if (candidate[l] && (best == 0 || areas[l] > areas[best]))
+                        best = l;
+                }
+
+                return best;
+            }
+
+            double[] nearest = new double[areas.Count];
+            for (int l = 0; l < nearest.Length; l++)
+                nearest[l] = double.MaxValue;
+            PointF s = seed.Value;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int l = labels[i];
+                if (l == 0 || !candidate[l])
+                    continue;
+                double dx = i % w + 0.5 - s.X;
+                double dy = i / w + 0.5 - s.Y;
+                double d = dx * dx + dy * dy;
+                if (d < nearest[l])
+                    nearest[l] = d;
+            }
+
+            for (int l = 1; l < areas.Count; l++)
+            {
+                if (candidate[l] && (best == 0 || nearest[l] < nearest[best]))
+                    best = l;
+            }
+
+            return best;
+        }
+
+
+        // The piece of wood under the point, or the nearest one within radius pixels.
+        static int LabelNear(int[] labels, int w, int h, double x, double y, int radius)
+        {
+            int cx = (int)x;
+            int cy = (int)y;
+            int best = 0;
+            int bestD = int.MaxValue;
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    int px = cx + dx;
+                    int py = cy + dy;
+                    if (px < 0 || py < 0 || px >= w || py >= h)
+                        continue;
+                    int l = labels[py * w + px];
+                    int d = dx * dx + dy * dy;
+                    if (l != 0 && d < bestD)
+                    {
+                        best = l;
+                        bestD = d;
+                    }
+                }
+            }
+
+            return best;
+        }
+
+
+        // A marker's corners in small-image pixels, pushed out from its centre by factor.
+        static PointF[] Grow(PointF[] quad, double scale, double factor)
+        {
+            PointF c = Centre(quad);
+            PointF[] grown = new PointF[4];
+            for (int k = 0; k < 4; k++)
+            {
+                double x = c.X + (quad[k].X - c.X) * factor;
+                double y = c.Y + (quad[k].Y - c.Y) * factor;
+                grown[k] = new PointF((float)(x * scale), (float)(y * scale));
+            }
+
+            return grown;
+        }
+
+
+        static PointF Centre(PointF[] quad)
+        {
+            float x = 0;
+            float y = 0;
+            foreach (PointF p in quad)
+            {
+                x += p.X / quad.Length;
+                y += p.Y / quad.Length;
+            }
+
+            return new PointF(x, y);
+        }
+
+
+        static bool InQuad(PointF[] quad, float x, float y)
+        {
+            bool positive = false;
+            bool negative = false;
+            for (int k = 0; k < quad.Length; k++)
+            {
+                PointF a = quad[k];
+                PointF b = quad[(k + 1) % quad.Length];
+                double cross = (b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X);
+                if (cross > 0)
+                    positive = true;
+                else if (cross < 0)
+                    negative = true;
+            }
+
+            return !(positive && negative);
+        }
+
+
+        static void FillQuad(bool[] mask, int w, int h, PointF[] quad)
+        {
+            float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+            foreach (PointF p in quad)
+            {
+                left = Math.Min(left, p.X);
+                top = Math.Min(top, p.Y);
+                right = Math.Max(right, p.X);
+                bottom = Math.Max(bottom, p.Y);
+            }
+
+            int x0 = Math.Max(0, (int)Math.Floor(left));
+            int x1 = Math.Min(w - 1, (int)Math.Ceiling(right));
+            int y0 = Math.Max(0, (int)Math.Floor(top));
+            int y1 = Math.Min(h - 1, (int)Math.Ceiling(bottom));
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (InQuad(quad, x + 0.5f, y + 0.5f))
+                        mask[y * w + x] = true;
+                }
+            }
+        }
+
+
+        // Labels every separate piece of the mask from 1 up. The list holds each label's pixel count; entry 0 is unused.
+        static List<int> Label(bool[] mask, int w, int h, int[] labels)
+        {
+            List<int> areas = new List<int> { 0 };
             int next = 0;
             int[] qx = new int[mask.Length];
             int[] qy = new int[mask.Length];
@@ -358,15 +804,11 @@ namespace SpruceBeetle.Create
                         Try(mask, labels, w, h, qx, qy, ref tail, cx, cy + 1, next);
                     }
 
-                    if (blob > area)
-                    {
-                        area = blob;
-                        label = next;
-                    }
+                    areas.Add(blob);
                 }
             }
 
-            return label != 0;
+            return areas;
         }
 
 

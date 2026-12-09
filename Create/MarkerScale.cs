@@ -15,10 +15,15 @@ namespace SpruceBeetle.Create
         const int MaxDetectWidth = 1600;
 
 
-        // One 3x3 mapping per marker found. Rows are stored row by row. Image pixels in, inches out.
-        public static bool Find(Bitmap source, out double[][] mappings, out string error)
+        // 3x3 image-to-inch mappings for the plane the markers lie on, rows stored row by row. With two or more
+        // markers this is one mapping fitted to all of them; with one marker it is that marker's own.
+        // Quads are the markers' four corners in photo pixels. Fit is how far, in inches, the markers' corners
+        // sit from perfect 2 in squares under the shared mapping (0 for one marker).
+        public static bool Find(Bitmap source, out double[][] mappings, out PointF[][] quads, out double fit, out string error)
         {
             mappings = null;
+            quads = null;
+            fit = 0;
             error = null;
             if (source == null)
                 return false;
@@ -54,14 +59,18 @@ namespace SpruceBeetle.Create
                         }
 
                         List<double[]> found = new List<double[]>();
+                        List<PointF[]> foundQuads = new List<PointF[]>();
                         for (int i = 0; i < ids.Length; i++)
                         {
                             if (ids[i] < 0 || ids[i] > 3 || corners[i].Length != 4)
                                 continue;
 
+                            // Pixel centres of the small copy back to pixel centres of the photo.
                             Point2f[] src = new Point2f[4];
                             for (int k = 0; k < 4; k++)
-                                src[k] = new Point2f((float)(corners[i][k].X / shrink), (float)(corners[i][k].Y / shrink));
+                                src[k] = new Point2f((float)((corners[i][k].X + 0.5) / shrink - 0.5), (float)((corners[i][k].Y + 0.5) / shrink - 0.5));
+                            if (shrink < 1.0)
+                                src = RefineCorners(source, src, shrink);
 
                             Point2f[] dst =
                             {
@@ -82,12 +91,26 @@ namespace SpruceBeetle.Create
 
                                 found.Add(values);
                             }
+
+                            PointF[] quad = new PointF[4];
+                            for (int k = 0; k < 4; k++)
+                                quad[k] = new PointF(src[k].X, src[k].Y);
+                            foundQuads.Add(quad);
                         }
 
                         if (found.Count == 0)
                             return false;
 
                         mappings = found.ToArray();
+                        quads = foundQuads.ToArray();
+
+                        // Each marker alone stretches its own 2 in square across the whole board, so small corner
+                        // errors become large ones at the far end.
+                        double[] joint = JointMapping(quads, found, out fit);
+                        if (joint != null)
+                            mappings = new[] { joint };
+                        else
+                            fit = 0;
                         return true;
                     }
                     finally
@@ -105,6 +128,176 @@ namespace SpruceBeetle.Create
                 error = inner.GetType().Name + ": " + inner.Message;
                 return false;
             }
+        }
+
+
+        // One mapping for all markers on the plane. Their places relative to each other are unknown, so this
+        // alternates: map every corner with the current guess, set a perfect 2 in square where each marker
+        // landed (turned and moved, not scaled), then fit one mapping from all corners to those squares.
+        // Returns null for a single marker, or when the markers do not agree (not flat, or misread).
+        static double[] JointMapping(PointF[][] quads, List<double[]> single, out double fit)
+        {
+            fit = 0;
+            if (quads.Length < 2)
+                return null;
+
+            int start = 0;
+            double biggest = 0;
+            for (int m = 0; m < quads.Length; m++)
+            {
+                double size = Distance(quads[m][0], quads[m][2]) + Distance(quads[m][1], quads[m][3]);
+                if (size > biggest)
+                {
+                    biggest = size;
+                    start = m;
+                }
+            }
+
+            double[] h = (double[])single[start].Clone();
+            Point2d[] from = new Point2d[quads.Length * 4];
+            for (int m = 0; m < quads.Length; m++)
+            {
+                for (int k = 0; k < 4; k++)
+                    from[m * 4 + k] = new Point2d(quads[m][k].X, quads[m][k].Y);
+            }
+
+            double half = MarkerInches / 2;
+            double[] squareX = { -half, half, half, -half };
+            double[] squareY = { -half, -half, half, half };
+            double previous = double.MaxValue;
+            for (int round = 0; round < 200; round++)
+            {
+                Point2d[] to = new Point2d[from.Length];
+                double sum = 0;
+                for (int m = 0; m < quads.Length; m++)
+                {
+                    PointF[] mapped = new PointF[4];
+                    double cx = 0;
+                    double cy = 0;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        mapped[k] = Map(h, quads[m][k]);
+                        cx += mapped[k].X / 4;
+                        cy += mapped[k].Y / 4;
+                    }
+
+                    double dot = 0;
+                    double cross = 0;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        double px = mapped[k].X - cx;
+                        double py = mapped[k].Y - cy;
+                        dot += squareX[k] * px + squareY[k] * py;
+                        cross += squareX[k] * py - squareY[k] * px;
+                    }
+
+                    double angle = Math.Atan2(cross, dot);
+                    double cos = Math.Cos(angle);
+                    double sin = Math.Sin(angle);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        double tx = cx + cos * squareX[k] - sin * squareY[k];
+                        double ty = cy + sin * squareX[k] + cos * squareY[k];
+                        to[m * 4 + k] = new Point2d(tx, ty);
+                        double dx = tx - mapped[k].X;
+                        double dy = ty - mapped[k].Y;
+                        sum += dx * dx + dy * dy;
+                    }
+                }
+
+                fit = Math.Sqrt(sum / from.Length);
+                if (previous - fit < 1e-7 && round > 5)
+                    break;
+                previous = fit;
+
+                using (Mat next = Cv2.FindHomography(from, to, 0))
+                {
+                    if (next == null || next.Empty())
+                        return null;
+                    for (int r = 0; r < 3; r++)
+                    {
+                        for (int c = 0; c < 3; c++)
+                            h[r * 3 + c] = next.Get<double>(r, c);
+                    }
+                }
+            }
+
+            // Printed markers lie within a hundredth or two of perfect squares. Far worse means one was misread
+            // or they are not on one flat plane, so fall back to each marker on its own.
+            if (fit > 0.1)
+                return null;
+            return h;
+        }
+
+
+        static double Distance(PointF a, PointF b)
+        {
+            double dx = a.X - b.X;
+            double dy = a.Y - b.Y;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+
+        // Corners found on the small copy sit a fraction of a small pixel inside the marker, which makes every
+        // board read slightly large. Look again on the photo's own pixels around each corner.
+        static Point2f[] RefineCorners(Bitmap source, Point2f[] corners, double shrink)
+        {
+            double side = 0;
+            for (int k = 0; k < 4; k++)
+            {
+                Point2f a = corners[k];
+                Point2f b = corners[(k + 1) % 4];
+                side += Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)) / 4.0;
+            }
+
+            // A marker is 6 cells across. Keep the window inside the black border cell.
+            int win = (int)Math.Round(Math.Max(5.0, 5.0 / shrink));
+            win = Math.Min(win, (int)(side / 12));
+            if (win < 3)
+                return corners;
+
+            float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+            foreach (Point2f p in corners)
+            {
+                left = Math.Min(left, p.X);
+                top = Math.Min(top, p.Y);
+                right = Math.Max(right, p.X);
+                bottom = Math.Max(bottom, p.Y);
+            }
+
+            int pad = 2 * win + 4;
+            int ox = Math.Max(0, (int)Math.Floor(left) - pad);
+            int oy = Math.Max(0, (int)Math.Floor(top) - pad);
+            int w = Math.Min(source.Width, (int)Math.Ceiling(right) + pad) - ox;
+            int h = Math.Min(source.Height, (int)Math.Ceiling(bottom) + pad) - oy;
+            if (w <= 2 * win + 2 || h <= 2 * win + 2)
+                return corners;
+
+            byte[] gray = GrayRegion(source, new Rectangle(ox, oy, w, h));
+            Point2f[] local = new Point2f[4];
+            for (int k = 0; k < 4; k++)
+                local[k] = new Point2f(corners[k].X - ox, corners[k].Y - oy);
+
+            Point2f[] refined;
+            using (Mat crop = new Mat(h, w, MatType.CV_8UC1, gray))
+            {
+                refined = Cv2.CornerSubPix(crop, local, new OpenCvSharp.Size(win, win), new OpenCvSharp.Size(-1, -1),
+                    new TermCriteria(CriteriaTypes.Count | CriteriaTypes.Eps, 40, 0.001));
+            }
+
+            Point2f[] result = new Point2f[4];
+            for (int k = 0; k < 4; k++)
+            {
+                Point2f p = new Point2f(refined[k].X + ox, refined[k].Y + oy);
+                // A corner that wanders more than a small pixel or two found something else.
+                double dx = p.X - corners[k].X;
+                double dy = p.Y - corners[k].Y;
+                if (dx * dx + dy * dy > 4.0 / (shrink * shrink))
+                    return corners;
+                result[k] = p;
+            }
+
+            return result;
         }
 
 
@@ -226,11 +419,33 @@ namespace SpruceBeetle.Create
             if (source == null || box == null || box.Length != 4)
                 return box;
 
+            PointF[] original = box;
             try
             {
-                int w = source.Width;
-                int h = source.Height;
-                byte[] gray = GrayPixels(source, w, h);
+                // Only the strip around the box is read. A whole phone photo is too slow to convert every time.
+                double margin = 3 * search + 4;
+                double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    left = Math.Min(left, box[i].X);
+                    top = Math.Min(top, box[i].Y);
+                    right = Math.Max(right, box[i].X);
+                    bottom = Math.Max(bottom, box[i].Y);
+                }
+
+                int ox = Math.Max(0, (int)Math.Floor(left - margin));
+                int oy = Math.Max(0, (int)Math.Floor(top - margin));
+                int w = Math.Min(source.Width, (int)Math.Ceiling(right + margin)) - ox;
+                int h = Math.Min(source.Height, (int)Math.Ceiling(bottom + margin)) - oy;
+                if (w < 4 || h < 4)
+                    return original;
+                byte[] gray;
+                byte[] yellow;
+                ColourRegion(source, new Rectangle(ox, oy, w, h), out gray, out yellow);
+
+                box = new PointF[4];
+                for (int i = 0; i < 4; i++)
+                    box[i] = new PointF(original[i].X - ox, original[i].Y - oy);
 
                 double cx = 0;
                 double cy = 0;
@@ -275,7 +490,7 @@ namespace SpruceBeetle.Create
                         double px = a.X + t * dx;
                         double py = a.Y + t * dy;
                         double offset;
-                        if (EdgeAcross(gray, w, h, px, py, nx, ny, tx, ty, search, out offset))
+                        if (EdgeAcross(gray, yellow, w, h, px, py, nx, ny, tx, ty, search, out offset))
                             hits.Add(new Point2f((float)(px + nx * offset), (float)(py + ny * offset)));
                     }
 
@@ -288,20 +503,20 @@ namespace SpruceBeetle.Create
                 }
 
                 if (sidesFitted == 0)
-                    return box;
+                    return original;
 
                 PointF[] corners = new PointF[4];
                 for (int i = 0; i < 4; i++)
                 {
                     PointF meet;
                     if (!Intersect(lines[(i + 3) % 4], lines[i], out meet))
-                        return box;
+                        return original;
                     double ex = meet.X - box[i].X;
                     double ey = meet.Y - box[i].Y;
                     // A corner that jumps well past the search band means a side locked onto something else.
                     if (ex * ex + ey * ey > 9 * search * search)
-                        return box;
-                    corners[i] = meet;
+                        return original;
+                    corners[i] = new PointF(meet.X + ox, meet.Y + oy);
                 }
 
                 fitted = sidesFitted;
@@ -309,36 +524,116 @@ namespace SpruceBeetle.Create
             }
             catch (Exception)
             {
-                return box;
+                fitted = 0;
+                return original;
             }
         }
 
 
-        // Brightness profile across the edge, averaged over a short strip along it. The board is the bright
-        // side, so the edge is a steep drop going outward. The innermost strong drop wins, which keeps the top
-        // face's edge rather than a lit side face or a shadow beyond it. The rough box can include the side
-        // face, so the profile starts twice as far inside as it ends outside.
-        static bool EdgeAcross(byte[] gray, int w, int h, double px, double py, double nx, double ny,
+        // Grey copy of one rectangle of the photo at its own pixels, one byte per pixel, rows without padding.
+        static byte[] GrayRegion(Bitmap source, Rectangle rect)
+        {
+            using (Bitmap crop = source.Clone(rect, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+            {
+                System.Drawing.Imaging.BitmapData data = crop.LockBits(new Rectangle(0, 0, rect.Width, rect.Height),
+                    System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                try
+                {
+                    int stride = Math.Abs(data.Stride);
+                    byte[] raw = new byte[stride * rect.Height];
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+                    byte[] gray = new byte[rect.Width * rect.Height];
+                    for (int y = 0; y < rect.Height; y++)
+                    {
+                        int row = y * stride;
+                        for (int x = 0; x < rect.Width; x++)
+                        {
+                            int b = raw[row + x * 3];
+                            int gch = raw[row + x * 3 + 1];
+                            int r = raw[row + x * 3 + 2];
+                            gray[y * rect.Width + x] = (byte)((r * 299 + gch * 587 + b * 114) / 1000);
+                        }
+                    }
+
+                    return gray;
+                }
+                finally
+                {
+                    crop.UnlockBits(data);
+                }
+            }
+        }
+
+
+        // Grey copy and orange (red minus blue, plus 128) of one rectangle of the photo at its own pixels.
+        static void ColourRegion(Bitmap source, Rectangle rect, out byte[] gray, out byte[] yellow)
+        {
+            using (Bitmap crop = source.Clone(rect, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+            {
+                System.Drawing.Imaging.BitmapData data = crop.LockBits(new Rectangle(0, 0, rect.Width, rect.Height),
+                    System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                try
+                {
+                    int stride = Math.Abs(data.Stride);
+                    byte[] raw = new byte[stride * rect.Height];
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+                    gray = new byte[rect.Width * rect.Height];
+                    yellow = new byte[rect.Width * rect.Height];
+                    for (int y = 0; y < rect.Height; y++)
+                    {
+                        int row = y * stride;
+                        for (int x = 0; x < rect.Width; x++)
+                        {
+                            int b = raw[row + x * 3];
+                            int gch = raw[row + x * 3 + 1];
+                            int r = raw[row + x * 3 + 2];
+                            gray[y * rect.Width + x] = (byte)((r * 299 + gch * 587 + b * 114) / 1000);
+                            yellow[y * rect.Width + x] = (byte)Math.Max(0, Math.Min(255, r - b + 128));
+                        }
+                    }
+                }
+                finally
+                {
+                    crop.UnlockBits(data);
+                }
+            }
+        }
+
+
+        // Profile across the edge of brightness plus orange, averaged over a short strip along it. Pine is
+        // bright and orange, so its edge is a steep drop going outward, even onto pale grey concrete of the
+        // same brightness. The outermost strong drop with wood colour just inside it wins: a rounded arris or
+        // a shaded end is still board, and grain lines inside do not matter. A lit side face also counts as
+        // board, so keep the board near the middle of the frame, where side faces are hidden.
+        static bool EdgeAcross(byte[] gray, byte[] yellow, int w, int h, double px, double py, double nx, double ny,
             double tx, double ty, double search, out double offset)
         {
             offset = 0;
             int reach = Math.Max(3, (int)Math.Ceiling(search));
             int inside = 2 * reach;
-            int count = inside + reach + 1;
+            int count = 2 * inside + 1;
+            double[] bright = new double[count];
+            double[] orange = new double[count];
             double[] profile = new double[count];
             for (int i = 0; i < count; i++)
             {
                 double o = i - inside;
-                double sum = 0;
+                double sumBright = 0;
+                double sumOrange = 0;
                 for (int j = -2; j <= 2; j++)
                 {
-                    double value = Sample(gray, w, h, px + nx * o + tx * j, py + ny * o + ty * j);
+                    double x = px + nx * o + tx * j;
+                    double y = py + ny * o + ty * j;
+                    double value = Sample(gray, w, h, x, y);
                     if (value < 0)
                         return false;
-                    sum += value;
+                    sumBright += value;
+                    sumOrange += Sample(yellow, w, h, x, y) - 128;
                 }
 
-                profile[i] = sum / 5.0;
+                bright[i] = sumBright / 5.0;
+                orange[i] = sumOrange / 5.0;
+                profile[i] = bright[i] + orange[i];
             }
 
             double[] slope = new double[count];
@@ -360,18 +655,24 @@ namespace SpruceBeetle.Create
                 return false;
 
             int best = -1;
-            for (int i = 2; i < count - 2; i++)
+            int innermost = -1;
+            for (int i = count - 3; i >= 2; i--)
             {
                 if (-slope[i] < 0.5 * steepest || slope[i] > slope[i - 1] || slope[i] > slope[i + 1])
                     continue;
-                // A real edge stays darker past the drop. A grain line or pitch streak comes back up.
+                // A real edge stays darker past the drop. A crack or a dark fleck in the floor comes back up.
                 double step = Mean(profile, i - 8, i - 3) - Mean(profile, i + 3, i + 8);
                 if (step < 0.25 * contrast)
                     continue;
-                best = i;
-                break;
+                innermost = i;
+                bool woodInside = Mean(orange, i - 8, i - 3) >= 0.25 * Mean(bright, i - 8, i - 3);
+                if (woodInside && best < 0)
+                    best = i;
             }
 
+            // Very pale wood can fail the colour test. Then take the first drop out from the board.
+            if (best < 0)
+                best = innermost;
             if (best < 0)
                 return false;
 
