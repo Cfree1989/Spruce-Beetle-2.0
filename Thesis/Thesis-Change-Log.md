@@ -50,6 +50,22 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-10 — setup: Rhino .3dm Measure mat for Universal Laser
+
+- **Motivation:** Shop cuts from Rhino, not Corel/PDF.
+- **Files:** `Fabrication/MeasureMat/uls/measure_mat_uls.3dm`, `build_rhino3dm.py`; `uls/README.md` + parent README point to the 3dm first.
+- **Before → after:** PDF/DXF only → inches `.3dm` with layers CUT (red), SCORE (blue), ENGRAVE (black ArUco cell curves+meshes), NOTES (green). Markers 2.00 in, IDs 0–3 at corners.
+- **Result / observation:** Built with `rhino3dm` (Rhino MCP was offline). Layer colors must be RGBA tuples on this rhino3dm build.
+- **Follow-ups:** Open in Rhino, NOTES off, Print to ULS; hatch ENGRAVE if the shop raster path requires it; verify 2.00 in after engrave.
+
+### 2026-12-10 — setup: Universal Laser job pack for Measure mat
+
+- **Motivation:** Shop will laser-cut/engrave the calibration mat on Universal Laser Systems instead of only Fusion CNC.
+- **Files:** `Fabrication/MeasureMat/uls/` (`measure_mat_uls.pdf`, `.svg`, `_cut_score.dxf`, full-face 300 dpi raster, `markers_raster/*_500dpi.bmp`, `README.md`); `build_uls.py`; parent README link.
+- **Before → after:** No ULS-ready file → Corel/UCP package with red=cut, blue=score, black=raster markers at 2.00 in corners.
+- **Result / observation:** PDF is the preferred print-to-Universal path; full BMP/TIF available if the blank is already cut.
+- **Follow-ups:** Confirm shop color mapping in UCP; verify engraved marker squares measure 2.00 ± 0.02 in.
+
 ### 2026-12-09 — fix: Regenerate Measure mat DXF for Fusion Insert
 
 - **Motivation:** Hand-written DXF failed Fusion **Insert → DXF** (missing tables / invalid structure).

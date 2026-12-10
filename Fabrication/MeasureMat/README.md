@@ -6,6 +6,8 @@ Fixed white mat with four 2.00 in ArUco markers at the corners — same idea as 
 
 | File | Use |
 |---|---|
+| [`uls/measure_mat_uls.3dm`](uls/measure_mat_uls.3dm) | **Rhino → Universal Laser** (preferred for this shop) |
+| [`uls/`](uls/) | PDF / SVG / DXF / rasters too — see `uls/README.md` |
 | [`Fusion/MeasureMat/`](../Fusion/MeasureMat/) | Run in Fusion → save the resulting document as your `.f3d` |
 | [`measure_mat_30x20in.dxf`](measure_mat_30x20in.dxf) | Import into Fusion (Insert → DXF) or send to laser/CNC |
 | [`measure_mat_30x20in.svg`](measure_mat_30x20in.svg) | Plotter / laser / preview |

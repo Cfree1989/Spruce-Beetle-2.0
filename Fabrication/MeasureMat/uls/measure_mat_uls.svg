@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="30.0in" height="20.0in" viewBox="0 0 30.0 20.0">
+  <!-- Universal Laser / Corel: red hairline=CUT, blue hairline=SCORE, black bitmap=RASTER -->
+  <rect x="0" y="0" width="30.0" height="20.0" fill="none" stroke="rgb(255,0,0)" stroke-width="0.001" data-uls="CUT"/>
+  <rect x="2.25" y="2.25" width="25.5" height="15.5" fill="none" stroke="rgb(0,0,255)" stroke-width="0.001" stroke-dasharray="0.1 0.05" data-uls="SCORE"/>
+  <image x="0.25" y="0.25" width="2.0" height="2.0" xlink:href="markers_raster/marker_0_2in_500dpi.png" data-uls="RASTER" data-marker-id="0"/>
+  <rect x="0.25" y="0.25" width="2.0" height="2.0" fill="none" stroke="rgb(0,0,255)" stroke-width="0.001" data-uls="SCORE"/>
+  <image x="27.75" y="0.25" width="2.0" height="2.0" xlink:href="markers_raster/marker_1_2in_500dpi.png" data-uls="RASTER" data-marker-id="1"/>
+  <rect x="27.75" y="0.25" width="2.0" height="2.0" fill="none" stroke="rgb(0,0,255)" stroke-width="0.001" data-uls="SCORE"/>
+  <image x="27.75" y="17.75" width="2.0" height="2.0" xlink:href="markers_raster/marker_2_2in_500dpi.png" data-uls="RASTER" data-marker-id="2"/>
+  <rect x="27.75" y="17.75" width="2.0" height="2.0" fill="none" stroke="rgb(0,0,255)" stroke-width="0.001" data-uls="SCORE"/>
+  <image x="0.25" y="17.75" width="2.0" height="2.0" xlink:href="markers_raster/marker_3_2in_500dpi.png" data-uls="RASTER" data-marker-id="3"/>
+  <rect x="0.25" y="17.75" width="2.0" height="2.0" fill="none" stroke="rgb(0,0,255)" stroke-width="0.001" data-uls="SCORE"/>
+</svg>
