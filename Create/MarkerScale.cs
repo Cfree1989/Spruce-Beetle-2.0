@@ -415,6 +415,15 @@ namespace SpruceBeetle.Create
         // Search is how far either side of the rough edge to look, in full-photo pixels.
         public static PointF[] FitEdges(Bitmap source, PointF[] box, double search, out int fitted)
         {
+            return FitEdges(source, box, search, out fitted, false);
+        }
+
+
+        // On a white mat, preferStrongest picks the sharp wood-to-paper step instead of the weak fade at the
+        // tip of a soft shadow, which otherwise leaves the rough box too big.
+        public static PointF[] FitEdges(Bitmap source, PointF[] box, double search, out int fitted,
+            bool preferStrongest)
+        {
             fitted = 0;
             if (source == null || box == null || box.Length != 4)
                 return box;
@@ -490,7 +499,8 @@ namespace SpruceBeetle.Create
                         double px = a.X + t * dx;
                         double py = a.Y + t * dy;
                         double offset;
-                        if (EdgeAcross(gray, yellow, w, h, px, py, nx, ny, tx, ty, search, out offset))
+                        if (EdgeAcross(gray, yellow, w, h, px, py, nx, ny, tx, ty, search, preferStrongest,
+                            out offset))
                             hits.Add(new Point2f((float)(px + nx * offset), (float)(py + ny * offset)));
                     }
 
@@ -605,7 +615,7 @@ namespace SpruceBeetle.Create
         // is darker than the paper, so the same walk finds a rise in brightness and a drop in orange; that
         // inverted step is handled below. The outermost strong step with wood colour just inside it wins.
         static bool EdgeAcross(byte[] gray, byte[] yellow, int w, int h, double px, double py, double nx, double ny,
-            double tx, double ty, double search, out double offset)
+            double tx, double ty, double search, bool preferStrongest, out double offset)
         {
             offset = 0;
             int reach = Math.Max(3, (int)Math.Ceiling(search));
@@ -672,6 +682,7 @@ namespace SpruceBeetle.Create
 
             int best = -1;
             int innermost = -1;
+            double bestStrength = -1;
             for (int i = count - 3; i >= 2; i--)
             {
                 double strength = woodBrighter ? -slope[i] : slope[i];
@@ -689,8 +700,21 @@ namespace SpruceBeetle.Create
                 innermost = i;
                 bool woodInside = Mean(orange, i - 8, i - 3) >= 0.25 * Mean(bright, i - 8, i - 3)
                     || Mean(orange, i - 8, i - 3) >= 20;
-                if (woodInside && best < 0)
+                if (!woodInside)
+                    continue;
+                // Default: outermost (rounded arris on a dark floor). Mat: strongest (skip shadow fade).
+                if (preferStrongest)
+                {
+                    if (strength > bestStrength)
+                    {
+                        bestStrength = strength;
+                        best = i;
+                    }
+                }
+                else if (best < 0)
+                {
                     best = i;
+                }
             }
 
             // Very pale wood can fail the colour test. Then take the first step out from the board.

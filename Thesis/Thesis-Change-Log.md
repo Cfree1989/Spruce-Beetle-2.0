@@ -50,6 +50,15 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-10 — fix: White-mat Measure drops soft shadow that tilted the box
+
+- **Motivation:** After white-mat mode, the user's photo still read 4.66 × 16.75 in with the green box tilted into the paper ("0 of 4 edges fitted. White mat."). They asked whether shadows or curled markers caused it.
+- **Diagnosis:** Marker misfit stayed 0.045 in (curl is minor). Warm soft shadow on the sheet is nearly the same RGB as the board, so the wood mask grew into an L-shape; the rotated box then stuck out into white. The real right edge is a sharp orange drop; the shadow tip is a weak fade. FitEdges search was also too short to pull inward from that oversized rough box.
+- **Files:** `Create/BoardMeasure.cs`, `Create/MarkerScale.cs`
+- **Before → after:** Mat wood needs stronger orange (yellow/sat ≥ 55). Core cleanup uses the top 40% most-orange pixels. Mat `FitEdges` searches farther (12 mask px) and prefers the strongest wood-to-paper step instead of the outermost fade.
+- **Result / observation:** Compiles to `obj/Debug/net48`. Rhino had `bin\Debug\net48\SpruceBeetle.gha` locked; `Compiled/SpruceBeetle/SpruceBeetle.gha` refreshed from obj. Retest on the white mat: status `4 markers, off square by 0.042 in. All 4 edges fitted. White mat.` Taped board **3.47 × 14.875 in** → Measure **3.49 × 14.94 in** (+0.02 / +0.065 in, about +0.6% / +0.4%). Green box still sits a hair outside the top face (shadow/arris), which matches the slight oversize.
+- **Follow-ups:** Optional: pull mat edges slightly inward (foot-of-arris / shadow trim) if more boards show the same +0.02–0.07 in bias. Flatten the sheet and light from more than one side when thick bounce shadow returns. Drag corners still works as a manual override.
+
 ### 2026-12-10 — fix: Measure finds the whole board on a white calibration mat
 
 - **Motivation:** Stock Bank intake. User photo on the printed white measure mat: 4 markers OK (off square 0.045 in), but the green outline covered only the right half of the board (4.20 × 7.71 in, "1 of 4 edges fitted"). Accept would store the wrong scrap size.

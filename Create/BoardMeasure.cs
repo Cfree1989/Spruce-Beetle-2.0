@@ -134,13 +134,16 @@ namespace SpruceBeetle.Create
                     int gch = rgb[i * 3 + 1];
                     int b = rgb[i * 3 + 2];
                     int yellow = r - b;
+                    int sat = Math.Max(r, Math.Max(gch, b)) - Math.Min(r, Math.Min(gch, b));
                     bool bright = adaptive && lum[i] >= threshold;
                     bool orange = yellow >= 0.25 * lum[i] || (mat && yellow >= 25);
                     paper[i] = white[i] || markerZone[i] || (!mat && bright && !orange);
                     // The fixed test: pale pine in a well-lit phone photo, on concrete that is darker and less yellow.
                     bool pine = r > 190 && gch > 165 && b > 130 && yellow > 40 && r + 15 > gch && lum[i] > 160;
-                    // Mat path: orange and not paper, including mid-tone boards that fail the bright-floor test.
+                    // Mat path: strong orange on the sheet. Soft fades past the real edge are weaker orange;
+                    // a second pass then drops shadow that still matched the board's colour.
                     bool matWood = mat && orange && r + 15 > gch && lum[i] > 70 && lum[i] < 220
+                        && yellow >= 55 && sat >= 55
                         && (arena[i] || !AnyArena(arena));
                     wood[i] = !paper[i] && (pine || (bright && orange && r + 15 > gch) || matWood);
                 }
@@ -180,7 +183,6 @@ namespace SpruceBeetle.Create
                 // A lit patch of floor can pass the threshold and run into the board. Pine is brighter and more
                 // orange than that floor, so if the piece splits cleanly into two groups on brightness plus
                 // orange, keep the board's group. A plain board with grain does not split this cleanly.
-                // Skip on a white mat: the sheet is brighter than the board, so this split would keep a scrap.
                 if (!mat)
                 {
                     int[] score = new int[w * h];
@@ -208,6 +210,14 @@ namespace SpruceBeetle.Create
                             break;
                         member = JoinPieces(upperLabels, upperAreas, core, none, paper, w, h);
                     }
+                }
+                else
+                {
+                    // Soft warm shadows on the white sheet are almost as orange as the board, so saturation
+                    // alone cannot cut them. Pixels near the middle of the board share a tight colour; the
+                    // shadow sits farther away in RGB. Keep that core, then grow one pixel back into the
+                    // original blob so the real edge is not shaved off.
+                    member = KeepMatBoardCore(member, rgb, paper, w, h, pick, markers ? (PointF?)seed : null, scale);
                 }
 
                 string note = pick.HasValue
@@ -269,8 +279,11 @@ namespace SpruceBeetle.Create
                     }
 
                     // The rough box sits on the small image's pixels. Look a few of them either side for the real edge.
+                    // On a white mat the soft shadow makes that box too big, so search farther and prefer the
+                    // strongest wood-to-paper step (the real edge) over the weak fade at the shadow tip.
                     int fitted;
-                    box = MarkerScale.FitEdges(source, box, Math.Max(8.0, 4.0 * toFull), out fitted);
+                    double search = Math.Max(8.0, (mat ? 12.0 : 4.0) * toFull);
+                    box = MarkerScale.FitEdges(source, box, search, out fitted, mat);
 
                     result.Mappings = mappings;
                     result.MarkerCount = quads.Length;
@@ -610,6 +623,96 @@ namespace SpruceBeetle.Create
                     }
                 }
             }
+        }
+
+
+        // On a white mat, drop soft shadow by matching the most orange board pixels (not the bbox middle,
+        // which is already contaminated by shadow), then grow one pixel back into the first blob.
+        static bool[] KeepMatBoardCore(bool[] member, byte[] rgb, bool[] paper, int w, int h,
+            PointF? pick, PointF? seed, double scale)
+        {
+            int count = 0;
+            for (int i = 0; i < member.Length; i++)
+            {
+                if (member[i])
+                    count++;
+            }
+
+            if (count < 80)
+                return member;
+
+            int[] yellows = new int[count];
+            int n = 0;
+            for (int i = 0; i < member.Length; i++)
+            {
+                if (!member[i])
+                    continue;
+                yellows[n++] = rgb[i * 3] - rgb[i * 3 + 2];
+            }
+
+            Array.Sort(yellows);
+            int cut = yellows[(int)(0.60 * (yellows.Length - 1))];
+
+            double cr = 0, cg = 0, cb = 0;
+            int coreCount = 0;
+            for (int i = 0; i < member.Length; i++)
+            {
+                if (!member[i] || rgb[i * 3] - rgb[i * 3 + 2] < cut)
+                    continue;
+                cr += rgb[i * 3];
+                cg += rgb[i * 3 + 1];
+                cb += rgb[i * 3 + 2];
+                coreCount++;
+            }
+
+            if (coreCount < 40)
+                return member;
+
+            cr /= coreCount;
+            cg /= coreCount;
+            cb /= coreCount;
+
+            double sumVar = 0;
+            for (int i = 0; i < member.Length; i++)
+            {
+                if (!member[i] || rgb[i * 3] - rgb[i * 3 + 2] < cut)
+                    continue;
+                double dr = rgb[i * 3] - cr;
+                double dg = rgb[i * 3 + 1] - cg;
+                double db = rgb[i * 3 + 2] - cb;
+                sumVar += dr * dr + dg * dg + db * db;
+            }
+
+            double sigma = Math.Sqrt(sumVar / coreCount);
+            double limit = Math.Max(16.0, Math.Min(22.0, 2.2 * sigma));
+
+            bool[] tight = new bool[member.Length];
+            for (int i = 0; i < member.Length; i++)
+            {
+                if (!member[i])
+                    continue;
+                double dr = rgb[i * 3] - cr;
+                double dg = rgb[i * 3 + 1] - cg;
+                double db = rgb[i * 3 + 2] - cb;
+                if (dr * dr + dg * dg + db * db <= limit * limit)
+                    tight[i] = true;
+            }
+
+            int[] labels = new int[tight.Length];
+            List<int> areas = Label(tight, w, h, labels);
+            bool[] none = new bool[areas.Count];
+            bool unused;
+            int coreLabel = pick.HasValue
+                ? LabelNear(labels, w, h, pick.Value.X * scale, pick.Value.Y * scale, 15)
+                : PickBoard(labels, areas, none, w, seed, out unused);
+            if (coreLabel == 0 || areas[coreLabel] < 80)
+                return member;
+
+            bool[] kept = JoinPieces(labels, areas, coreLabel, none, paper, w, h);
+            DilateInto(kept, paper, w, h);
+            for (int i = 0; i < kept.Length; i++)
+                kept[i] = kept[i] && member[i];
+            return kept;
         }
 
 
