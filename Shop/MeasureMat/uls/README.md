@@ -59,4 +59,4 @@ Hairlines must be **0.001 in** (or Corel “Hairline”). Thicker red strokes ma
 - Engrave the marker **faces**; do not cut the marker squares out as holes.
 - White face + black engrave (or black engrave on light acrylic) is required for ArUco.
 - If the bed is smaller than 30×20, cut/engrave in tiles or shrink the panel but keep markers at **2.00 in** and the same corner IDs.
-- Regenerate this folder: `python build_uls.py` from `Fabrication/MeasureMat`.
+- Regenerate this folder: `python build_uls.py` from `Shop/MeasureMat`.

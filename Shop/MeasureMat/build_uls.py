@@ -7,9 +7,11 @@ if your shop uses different colors):
   RGB blue  (0, 0, 255)   hairline  → Vector SCORE / vector engrave
   RGB black (0, 0, 0)     bitmap    → Raster ENGRAVE
 
-Outputs land in Fabrication/MeasureMat/uls/
+Outputs land in Shop/MeasureMat/uls/
 """
 
+import base64
+import io
 from pathlib import Path
 
 import cv2
@@ -51,19 +53,23 @@ def marker_image(mid: int, px: int) -> np.ndarray:
     return cv2.aruco.generateImageMarker(dictionary(), mid, px)
 
 
+def marker_png_bytes(mid: int) -> bytes:
+    """PNG bytes for PDF/SVG embedding. Not written next to the BMPs."""
+    px = int(round(M * MARKER_DPI))
+    buf = io.BytesIO()
+    Image.fromarray(marker_image(mid, px)).convert("L").save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def write_marker_bitmaps():
     """1-bit BMPs — Universal rasters these cleanly."""
     folder = OUT / "markers_raster"
     folder.mkdir(parents=True, exist_ok=True)
     px = int(round(M * MARKER_DPI))
     for mid in range(4):
-        arr = marker_image(mid, px)
-        # Pure 1-bit black/white
-        bw = Image.fromarray(arr).convert("1")
+        bw = Image.fromarray(marker_image(mid, px)).convert("1")
         path = folder / f"marker_{mid}_2in_{MARKER_DPI}dpi.bmp"
         bw.save(path)
-        # Also PNG for Corel / Illustrator
-        Image.fromarray(arr).convert("L").save(folder / f"marker_{mid}_2in_{MARKER_DPI}dpi.png")
         print("wrote", path.name)
 
 
@@ -80,13 +86,9 @@ def write_full_raster():
         canvas_img[y0 : y0 + mpx, x0 : x0 + mpx] = mk
 
     img = Image.fromarray(canvas_img)
-    png = OUT / f"measure_mat_full_raster_{DPI}dpi.png"
-    tif = OUT / f"measure_mat_full_raster_{DPI}dpi.tif"
     bmp = OUT / f"measure_mat_full_raster_{DPI}dpi.bmp"
-    img.save(png)
-    img.save(tif, compression="tiff_lzw")
     img.convert("1").save(bmp)
-    print("wrote", png.name, tif.name, bmp.name)
+    print("wrote", bmp.name)
 
 
 def write_dxf():
@@ -151,14 +153,14 @@ def write_svg():
         f'stroke="{rgb(SCORE)}" stroke-width="0.001" stroke-dasharray="0.1 0.05" data-uls="SCORE"/>'
     )
 
-    # Embed markers as linked relative PNGs (also write absolute positions)
+    # Embed markers inline so the SVG does not depend on sidecar PNGs
     for mid, (x_cad, y_cad) in POCKETS.items():
         x = x_cad
         y = H - y_cad - M  # SVG
-        rel = f"markers_raster/marker_{mid}_2in_{MARKER_DPI}dpi.png"
+        href = "data:image/png;base64," + base64.b64encode(marker_png_bytes(mid)).decode("ascii")
         lines.append(
             f'  <image x="{x}" y="{y}" width="{M}" height="{M}" '
-            f'xlink:href="{rel}" data-uls="RASTER" data-marker-id="{mid}"/>'
+            f'xlink:href="{href}" data-uls="RASTER" data-marker-id="{mid}"/>'
         )
         lines.append(
             f'  <rect x="{x}" y="{y}" width="{M}" height="{M}" fill="none" '
@@ -194,11 +196,9 @@ def write_pdf():
     c.setDash()
 
     # Markers: draw as images (black) + blue placement square
-    marker_dir = OUT / "markers_raster"
     for mid, (x, y) in POCKETS.items():
-        img_path = marker_dir / f"marker_{mid}_2in_{MARKER_DPI}dpi.png"
         c.drawImage(
-            str(img_path),
+            io.BytesIO(marker_png_bytes(mid)),
             x * inch,
             y * inch,
             width=M * inch,
@@ -225,7 +225,8 @@ Job size: **{W:.0f} × {H:.0f} in** panel · four **{M:.2f} in** ArUco markers (
 
 | File | Role |
 |---|---|
-| `measure_mat_uls.pdf` | Preferred: open in CorelDRAW / Illustrator → **Print** to Universal driver |
+| `measure_mat_uls.3dm` | Preferred for this shop: open in Rhino → Print to Universal |
+| `measure_mat_uls.pdf` | CorelDRAW / Illustrator → Print to Universal |
 | `measure_mat_uls.svg` | Alternate import into Corel |
 | `measure_mat_uls_cut_score.dxf` | Vectors only; place `markers_raster/*.bmp` in the four squares |
 | `measure_mat_full_raster_{DPI}dpi.bmp` | Whole-face raster engrave (if panel outline is already cut) |
@@ -267,7 +268,7 @@ Hairlines must be **0.001 in** (or Corel “Hairline”). Thicker red strokes ma
 - Engrave the marker **faces**; do not cut the marker squares out as holes.
 - White face + black engrave (or black engrave on light acrylic) is required for ArUco.
 - If the bed is smaller than 30×20, cut/engrave in tiles or shrink the panel but keep markers at **{M:.2f} in** and the same corner IDs.
-- Regenerate this folder: `python build_uls.py` from `Fabrication/MeasureMat`.
+- Regenerate this folder: `python build_uls.py` from `Shop/MeasureMat`.
 """
     path = OUT / "README.md"
     path.write_text(text, encoding="utf-8")

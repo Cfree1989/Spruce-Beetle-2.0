@@ -1,6 +1,6 @@
 # Spruce Beetle — Repo Cleanup Todo
 
-Hygiene pass completed **2026-09-12**. Source folders (`Alignment/`, `Base/`, `Create/`, `Packing/`, `Fabricate/`) were left as-is.
+Hygiene pass completed **2026-09-12**. A folder sweep on **2026-12-10** renamed `Fabrication/` → `Shop/`, moved original demos under `Documentation/Upstream/`, and sorted literature PDFs into `core/`, `background/`, and `archive/`. Source folders (`Alignment/`, `Base/`, `Create/`, `Packing/`, `Fabricate/`) were left as-is.
 
 **Related:** [Grasshopper-Plugin-Dev-Guide.md](Grasshopper-Plugin-Dev-Guide.md) (build/load loop).
 
@@ -15,7 +15,7 @@ Leave these alone unless you later decide they are a real product problem.
 - **Never** rewrite git history to drop old blobs
 - Do not “upgrade” Grasshopper NuGet 7.15 → Rhino 8 SDK just to clean up
 - Do not remove leading spaces in GH category names (`"    Alignment"`) — that is tab sort order
-- Do not delete `Documentation/Examples/` or `Documentation/Reproduce/` (large `.3dm` / `.obj` are legitimate docs)
+- Do not delete `Documentation/Upstream/Examples/` or `Documentation/Upstream/Reproduce/` (large `.3dm` / `.obj` are legitimate docs)
 - Do not treat `TestAlignment` (obscure) or `ListUpdate` (hidden) as dead code
 - **Never** delete Grasshopper component files, including commented-out ones (`CustomJoints`)
 

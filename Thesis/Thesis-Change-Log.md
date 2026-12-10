@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-10 — setup: Repo folder sweep
+
+- **Motivation:** Shop files, upstream demos, and literature PDFs were mixed in ways that made unused-looking folders hard to tell from the plugin. The prebuilt `.gha` in `Compiled/` was still the June snapshot.
+- **Files:** `.gitignore`; `Fabrication/` → `Shop/` (deleted Rhino `.rhl`, wrong-size `marker_*_2in_300dpi.png`, ULS full-raster `.png`/`.tif`, and marker raster `.png` sidecars; `build_uls.py` no longer writes those); `Documentation/Examples` and `Documentation/Reproduce` → `Documentation/Upstream/`; literature PDFs → `Thesis/Literature/core|background|archive` per Relevance tiers; `Compiled/SpruceBeetle/` refreshed from Release `net48` (`.gha` plus packing, JSON, AForge, OpenCvSharp, and `dll/x64`); `README.md`, `Documentation/README.md`, `Shop/README.md`, literature indexes, Component-Reference, setup guides.
+- **Before → after:** One shop tree named like the Fabricate tab, demos at the Documentation root, 54 PDFs loose in `Literature/`, June `.gha` (~168 KB, packing DLL only) → `Shop/`, `Documentation/Upstream/`, tier folders, Release `.gha` (2026-12-10) with the DLLs Measure and packing need. Component `.cs` files and GUIDs were not changed. Large PDFs and the Offcut Tales / example `.3dm`/`.obj` stayed in git.
+- **Result / observation:** Release build succeeded with the existing `DeconstructOffcut` and `StockBank` warnings. Redundant csproj `EmbeddedResource` icon entries were left in place so icon loading was not changed without a Grasshopper check.
+- **Follow-ups:** Load `Compiled/SpruceBeetle` in Grasshopper and confirm Measure finds `dll/x64`. `Documentation/Component-Reference.md` packing tables may still be stale (unchanged by this sweep).
+
 ### 2026-12-10 — setup: Rhino .3dm Measure mat for Universal Laser
 
 - **Motivation:** Shop cuts from Rhino, not Corel/PDF.

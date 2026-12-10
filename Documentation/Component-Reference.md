@@ -11,7 +11,7 @@ Packed-column joint design notes (why contacts, not Alignment Tenon): [Packing-J
 
 Grasshopper category: **Spruce Beetle**. The groups run left to right in the order of the work: **Stock**, **Place**, **Join**, **Fabricate**. Icons in a group run top to bottom in the order you use them. Column tools are above the curve tools in **Place** and **Join**.
 
-Dimensions are whatever units your Rhino document uses. Test stock in `Documentation/TestData/` is in **inches**. The original Offcut Tales file `Documentation/Reproduce/offcuts.csv` is in metres. Format is always `index;x;y;z`.
+Dimensions are whatever units your Rhino document uses. Test stock in `Documentation/TestData/` is in **inches**. The original Offcut Tales file `Documentation/Upstream/Reproduce/offcuts.csv` is in metres. Format is always `index;x;y;z`.
 
 ---
 
@@ -80,7 +80,7 @@ Lists must be the same length or the component errors.
 
 **What it does:** Reads a CSV and turns each row into an Offcut.
 
-**Expected row format** (after splitting on the delimiter): `index`, `x`, `y`, `z`. The first column is the number you write on the scrap. Example from `Documentation/Reproduce/offcuts.csv`:
+**Expected row format** (after splitting on the delimiter): `index`, `x`, `y`, `z`. The first column is the number you write on the scrap. Example from `Documentation/Upstream/Reproduce/offcuts.csv`:
 
 ```text
 1;0.246;0.083;0.286
@@ -1056,4 +1056,4 @@ Lay Out Parts (Line or Point) → bake Parts → import the 3dm into Fusion
 Offcut to JSON  (optional archive)
 ```
 
-Example Grasshopper files live under `Documentation/Examples` and `Documentation/Reproduce` as described in the main README.
+Example Grasshopper files live under `Documentation/Upstream/Examples` and `Documentation/Upstream/Reproduce` as described in the main README.

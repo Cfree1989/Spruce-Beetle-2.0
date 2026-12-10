@@ -22,7 +22,8 @@ project.fragment.lock.json
 # Rhino Package Manager files
 *.yak
 
-# Rhino backup files
+# Rhino backup and lock files
 *.bak
 *.3dmbak
+*.rhl
 *.dmp

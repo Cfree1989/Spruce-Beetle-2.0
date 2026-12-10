@@ -60,7 +60,7 @@ Folders:
 - `Alignment/` — place offcuts along curves, joints
 - `Packing/` — 3D bin packing
 - `Fabricate/` — fabrication data / coordinates
-- `Documentation/Examples/` — example `.gh` / `.3dm` files for testing
+- `Documentation/Upstream/Examples/` — example `.gh` / `.3dm` files for testing
 
 **Do not change component GUIDs.** Existing `.gh` files bind to those IDs.
 
@@ -438,7 +438,7 @@ Windows sometimes blocks downloaded `.gha` / `.dll` files. If Grasshopper refuse
 
      `"C:\Program Files\Rhino 8\System\Rhino.exe" /netfx`
 
-6. Optional smoke test: open files under `Documentation/Examples`.
+6. Optional smoke test: open files under `Documentation/Upstream/Examples`.
 
 **Done when:** the Spruce Beetle tab is visible and Construct Offcut can be placed on the canvas. **Completed (user confirmed).**
 
@@ -486,7 +486,7 @@ Only after Step 8:
 When you are ready to distribute (later, not now):
 
 1. Build Release.
-2. Put `SpruceBeetle.gha`, `CromulentBisgetti.ContainerPacking.dll`, `manifest.yml`, and `icon.png` in one folder.
+2. Put `SpruceBeetle.gha`, the DLLs copied next to it (ContainerPacking, Newtonsoft.Json, AForge, OpenCvSharp, System.Memory and its siblings), `dll\x64\` (OpenCvSharp native + ffmpeg), `manifest.yml`, and `icon.png` in one folder. A current copy of that set is `Compiled/SpruceBeetle/`.
 3. From that folder:
 
    ```powershell

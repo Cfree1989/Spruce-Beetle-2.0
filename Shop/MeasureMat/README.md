@@ -38,7 +38,7 @@ Marker placement (looking down on the mat):
 Fusion does not ship a ready `.f3d` in this repo. Generate it once:
 
 1. Open Fusion → **Utilities → Scripts and Add-Ins**.
-2. Scripts tab → **+** → add the folder `Fabrication/Fusion/MeasureMat`.
+2. Scripts tab → **+** → add the folder `Shop/Fusion/MeasureMat`.
 3. Select **MeasureMat** → **Run**.
 4. Save the new document (e.g. `MeasureMat_30x20in.f3d`).
 
@@ -52,7 +52,7 @@ Or insert a DXF (use the geometry file if Insert fails):
 5. Extrude the outer 30×20 rectangle **0.25 in**.
 6. Extrude-cut the four 2.00 in corner squares **0.02 in** deep.
 
-If Insert still fails, run the Fusion script instead (`Fabrication/Fusion/MeasureMat`) — that builds the solid directly and avoids DXF.
+If Insert still fails, run the Fusion script instead (`Shop/Fusion/MeasureMat`) — that builds the solid directly and avoids DXF.
 
 ## Fabricate
 

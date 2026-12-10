@@ -12,7 +12,7 @@ Creates a new document with:
 Marker IDs (stick printed markers after cutting):
   0 = top-left, 1 = top-right, 2 = bottom-right, 3 = bottom-left
 
-Print markers from Fabrication/MeasureMat/markers/marker_*_exact_2in.png
+Print markers from Shop/MeasureMat/markers/marker_*_exact_2in.png
 at 300 DPI (100%, no fit-to-page). Confirm each black square is 2.00 in.
 
 Outer marker-corner span: 29.50 x 19.50 in.
@@ -133,7 +133,7 @@ def build_mat(app):
         'Stick IDs: 0=TL, 1=TR, 2=BR, 3=BL\n'
         'Outer marker span: {ow:.2f} x {oh:.2f} in\n'
         'Board zone: {bw:.2f} x {bh:.2f} in\n\n'
-        'Print Fabrication/MeasureMat/markers/marker_*_exact_2in.png\n'
+        'Print Shop/MeasureMat/markers/marker_*_exact_2in.png\n'
         'at 300 DPI, verify 2.00 in with a ruler, stick into pockets.\n'
         'Paint or laminate the face white before sticking markers.\n'
         'Save this document as your .f3d.'

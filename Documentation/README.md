@@ -20,5 +20,7 @@ Maintainer build/load notes live in [Setup/Grasshopper-Plugin-Dev-Guide.md](../S
 | Path | Role |
 | --- | --- |
 | [TestData/](TestData/) | Stock CSVs and JSON twins for packing tests (`index;x;y;z`, inches). |
-| [Examples/](Examples/) | Original Spruce Beetle example `.gh` / `.3dm` and screenshots. |
-| [Reproduce/](Reproduce/) | Offcut Tales demonstrator (metres CSV, `.gh`, `.3dm`, `.obj`). |
+| [Markers/](Markers/) | Printable ArUco markers used with Measure. |
+| [Upstream/Examples/](Upstream/Examples/) | Original Spruce Beetle example `.gh` / `.3dm` and screenshots (read-only). |
+| [Upstream/Reproduce/](Upstream/Reproduce/) | Offcut Tales demonstrator (metres CSV, `.gh`, `.3dm`, `.obj`). |
+| [../Shop/](../Shop/README.md) | Shop files: Measure mat and Fusion scripts. Not Grasshopper components. |

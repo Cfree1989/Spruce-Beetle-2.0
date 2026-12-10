@@ -50,8 +50,8 @@ You need [Rhino](https://www.rhino3d.com) 7 or 8 with a valid license.
 
 To install this fork:
 
-1. Build from source (see [Setup/Grasshopper-Plugin-Dev-Guide.md](Setup/Grasshopper-Plugin-Dev-Guide.md)), then place `SpruceBeetle.gha` and `CromulentBisgetti.ContainerPacking.dll` in your Grasshopper Components folder, **or**
-2. Copy the snapshot in [`Compiled/SpruceBeetle/`](Compiled/SpruceBeetle/) into that folder. That snapshot is a last-known-good load path, not the source of truth — rebuild for the latest components.
+1. Build from source (see [Setup/Grasshopper-Plugin-Dev-Guide.md](Setup/Grasshopper-Plugin-Dev-Guide.md)), then copy `SpruceBeetle.gha` and the DLLs beside it — including `dll\x64` — into your Grasshopper Libraries folder, **or**
+2. Copy the whole snapshot in [`Compiled/SpruceBeetle/`](Compiled/SpruceBeetle/) into that folder and keep the `dll\x64` layout. That snapshot is a last-known-good load path, not the source of truth — rebuild for the latest components. Packing needs `CromulentBisgetti.ContainerPacking.dll`. **Measure** also needs `OpenCvSharp.dll`, the AForge DLLs, and `dll\x64\OpenCvSharpExtern.dll`.
 
 The original plugin is also available from [upstream releases](https://github.com/DominikReisach/Spruce-Beetle/releases/) and Rhino’s Package Manager. Those packages are **not** this thesis fork.
 
@@ -71,52 +71,53 @@ Thesis and maintainer docs for this copy:
 - [Column-Fill-2x2x8.md](Documentation/Column-Fill-2x2x8.md) — 24″ × 24″ × 96″ column fill
 - [Thesis/](Thesis/README.md) — lab notebook ([Thesis-Change-Log.md](Thesis/Thesis-Change-Log.md)), work timeline, and graduation calendar
 - [Setup/Grasshopper-Plugin-Dev-Guide.md](Setup/Grasshopper-Plugin-Dev-Guide.md) — build and load loop
+- [Shop/README.md](Shop/README.md) — Measure mat and Fusion scripts (not plugin code)
 
 Stock CSVs/JSON for packing tests: [Documentation/TestData/](Documentation/TestData/).
 
 ## Examples
 
-Original screenshots and files from [Documentation/Examples](Documentation/Examples), i.e. `sprucebeetle_examples.3dm` and `sprucebeetle_examples.gh`.
+Original screenshots and files from [Documentation/Upstream/Examples](Documentation/Upstream/Examples), i.e. `sprucebeetle_examples.3dm` and `sprucebeetle_examples.gh`.
 
 ### Create Offcut Instances
 
 <div align="center">
-  <img src="Documentation/Examples/sprucebeetle_example_offcuts.png" alt="Grasshopper canvas showing how to create offcut instances from data." />
+  <img src="Documentation/Upstream/Examples/sprucebeetle_example_offcuts.png" alt="Grasshopper canvas showing how to create offcut instances from data." />
 </div>
 
 ### Exemplary Workflow Alignment
 
 <div align="center">
-  <img src="Documentation/Examples/sprucebeetle_example_workflow.png" alt="Grasshopper canvas showing an example alignment workflow." />
+  <img src="Documentation/Upstream/Examples/sprucebeetle_example_workflow.png" alt="Grasshopper canvas showing an example alignment workflow." />
 </div>
 
 ### Exemplary Workflow Bin-Packing
 
 <div align="center">
-  <img src="Documentation/Examples/sprucebeetle_example_packing.png" alt="Grasshopper canvas showing an example workflow for 3D bin-packing." />
+  <img src="Documentation/Upstream/Examples/sprucebeetle_example_packing.png" alt="Grasshopper canvas showing an example workflow for 3D bin-packing." />
 </div>
 
 ### Example Designs
 
 <div align="center">
-  <img src="Documentation/Examples/sprucebeetle_examples_1.png" alt="Example designs." />
+  <img src="Documentation/Upstream/Examples/sprucebeetle_examples_1.png" alt="Example designs." />
 </div>
 
 <div align="center">
-  <img src="Documentation/Examples/sprucebeetle_examples_2.png" alt="Example designs." />
+  <img src="Documentation/Upstream/Examples/sprucebeetle_examples_2.png" alt="Example designs." />
 </div>
 
 ## Reproduce the *Offcut Tales* Demonstrator
 
 <div align="center">
-  <img src="Documentation/Reproduce/offcut_tales_photo.jpg" alt="A photograph of the Offcut Tales demonstrator." />
+  <img src="Documentation/Upstream/Reproduce/offcut_tales_photo.jpg" alt="A photograph of the Offcut Tales demonstrator." />
 </div>
 
 <div align="center">
-  <img src="Documentation/Reproduce/offcut_tales_design.jpg" alt="Drawings of the Offcut Tales demonstrator." />
+  <img src="Documentation/Upstream/Reproduce/offcut_tales_design.jpg" alt="Drawings of the Offcut Tales demonstrator." />
 </div>
 
-All files to reproduce the *Offcut Tales* demonstrator are under [Documentation/Reproduce](Documentation/Reproduce):
+All files to reproduce the *Offcut Tales* demonstrator are under [Documentation/Upstream/Reproduce](Documentation/Upstream/Reproduce):
 
 1. A Rhino file with the geometric data: `offcut_tales.3dm`
 2. A platform-independent file containing the geometric data: `offcut_tales.obj`
@@ -126,7 +127,7 @@ All files to reproduce the *Offcut Tales* demonstrator are under [Documentation/
 In `offcut_tales.3dm` and `offcut_tales.obj` you will find the geometric data of the demonstrator as fabricated. If you use `offcut_tales.gh`, provide the correct path to `offcuts.csv` in the *Panel* at the start of the script:
 
 <div align="center">
-  <img src="Documentation/Reproduce/offcut_tales.png" alt="Screenshot of a Grasshopper canvas" />
+  <img src="Documentation/Upstream/Reproduce/offcut_tales.png" alt="Screenshot of a Grasshopper canvas" />
 </div>
 
 # Acknowledgements
