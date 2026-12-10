@@ -100,6 +100,11 @@ namespace SpruceBeetle.Create
                     seed = new PointF(sx / quads.Length, sy / quads.Length);
                 }
 
+                // White calibration mat: markers sit on a bright sheet, and the board is darker orange on that
+                // sheet. The old path assumes wood is brighter than a dark floor, which cuts the board in half
+                // or misses it on a mat.
+                bool mat = markers && WhiteMat(white, markerZone, w, h, seed);
+
                 // Wood is brighter than the floor, but how bright depends on the light and the camera. Split this
                 // picture's brightness into floor and not-floor, then tell paper from pine by colour: paper is
                 // nearly grey, pine is orange for its brightness.
@@ -114,7 +119,12 @@ namespace SpruceBeetle.Create
                 double separation;
                 double brightShare;
                 int threshold = OtsuThreshold(brightness, 256, counted, out separation, out brightShare);
-                bool adaptive = separation >= 25;
+                bool adaptive = !mat && separation >= 25;
+
+                // On a mat, only look for wood between the markers so lit concrete outside the sheet is ignored.
+                bool[] arena = new bool[w * h];
+                if (mat)
+                    FillArena(arena, w, h, zones);
 
                 bool[] paper = new bool[w * h];
                 bool[] wood = new bool[w * h];
@@ -125,11 +135,14 @@ namespace SpruceBeetle.Create
                     int b = rgb[i * 3 + 2];
                     int yellow = r - b;
                     bool bright = adaptive && lum[i] >= threshold;
-                    bool orange = yellow >= 0.25 * lum[i];
-                    paper[i] = white[i] || markerZone[i] || (bright && !orange);
+                    bool orange = yellow >= 0.25 * lum[i] || (mat && yellow >= 25);
+                    paper[i] = white[i] || markerZone[i] || (!mat && bright && !orange);
                     // The fixed test: pale pine in a well-lit phone photo, on concrete that is darker and less yellow.
                     bool pine = r > 190 && gch > 165 && b > 130 && yellow > 40 && r + 15 > gch && lum[i] > 160;
-                    wood[i] = !paper[i] && (pine || (bright && orange && r + 15 > gch));
+                    // Mat path: orange and not paper, including mid-tone boards that fail the bright-floor test.
+                    bool matWood = mat && orange && r + 15 > gch && lum[i] > 70 && lum[i] < 220
+                        && (arena[i] || !AnyArena(arena));
+                    wood[i] = !paper[i] && (pine || (bright && orange && r + 15 > gch) || matWood);
                 }
 
                 int[] labels = new int[wood.Length];
@@ -167,35 +180,41 @@ namespace SpruceBeetle.Create
                 // A lit patch of floor can pass the threshold and run into the board. Pine is brighter and more
                 // orange than that floor, so if the piece splits cleanly into two groups on brightness plus
                 // orange, keep the board's group. A plain board with grain does not split this cleanly.
-                int[] score = new int[w * h];
-                for (int i = 0; i < score.Length; i++)
-                    score[i] = Math.Max(0, Math.Min(511, lum[i] + rgb[i * 3] - rgb[i * 3 + 2]));
-                for (int round = 0; round < 2; round++)
+                // Skip on a white mat: the sheet is brighter than the board, so this split would keep a scrap.
+                if (!mat)
                 {
-                    double split;
-                    double share;
-                    int cut = OtsuThreshold(score, 512, member, out split, out share);
-                    if (split < 40 || share < 0.1 || share > 0.9)
-                        break;
+                    int[] score = new int[w * h];
+                    for (int i = 0; i < score.Length; i++)
+                        score[i] = Math.Max(0, Math.Min(511, lum[i] + rgb[i * 3] - rgb[i * 3 + 2]));
+                    for (int round = 0; round < 2; round++)
+                    {
+                        double split;
+                        double share;
+                        int cut = OtsuThreshold(score, 512, member, out split, out share);
+                        if (split < 40 || share < 0.1 || share > 0.9)
+                            break;
 
-                    bool[] upper = new bool[member.Length];
-                    for (int i = 0; i < member.Length; i++)
-                        upper[i] = member[i] && score[i] >= cut;
-                    int[] upperLabels = new int[member.Length];
-                    List<int> upperAreas = Label(upper, w, h, upperLabels);
-                    bool[] none = new bool[upperAreas.Count];
-                    bool unused;
-                    int core = pick.HasValue
-                        ? LabelNear(upperLabels, w, h, pick.Value.X * scale, pick.Value.Y * scale, 15)
-                        : PickBoard(upperLabels, upperAreas, none, w, markers ? (PointF?)seed : null, out unused);
-                    if (core == 0 || upperAreas[core] < 80)
-                        break;
-                    member = JoinPieces(upperLabels, upperAreas, core, none, paper, w, h);
+                        bool[] upper = new bool[member.Length];
+                        for (int i = 0; i < member.Length; i++)
+                            upper[i] = member[i] && score[i] >= cut;
+                        int[] upperLabels = new int[member.Length];
+                        List<int> upperAreas = Label(upper, w, h, upperLabels);
+                        bool[] none = new bool[upperAreas.Count];
+                        bool unused;
+                        int core = pick.HasValue
+                            ? LabelNear(upperLabels, w, h, pick.Value.X * scale, pick.Value.Y * scale, 15)
+                            : PickBoard(upperLabels, upperAreas, none, w, markers ? (PointF?)seed : null, out unused);
+                        if (core == 0 || upperAreas[core] < 80)
+                            break;
+                        member = JoinPieces(upperLabels, upperAreas, core, none, paper, w, h);
+                    }
                 }
 
                 string note = pick.HasValue
                     ? " Clicked board."
                     : onlySpacers ? " Every piece of wood touches a marker sheet. Click the board if this is the wrong one." : "";
+                if (mat && !pick.HasValue && note.Length == 0)
+                    note = " White mat.";
 
                 int minX = w;
                 int minY = h;
@@ -591,6 +610,88 @@ namespace SpruceBeetle.Create
                     }
                 }
             }
+        }
+
+
+        // True when the space between the markers is mostly paper-white: a calibration mat, not a dark floor.
+        static bool WhiteMat(bool[] white, bool[] markerZone, int w, int h, PointF seed)
+        {
+            int radius = Math.Max(40, Math.Min(w, h) / 5);
+            int x0 = Math.Max(0, (int)seed.X - radius);
+            int x1 = Math.Min(w - 1, (int)seed.X + radius);
+            int y0 = Math.Max(0, (int)seed.Y - radius);
+            int y1 = Math.Min(h - 1, (int)seed.Y + radius);
+            int total = 0;
+            int pale = 0;
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
+                {
+                    int i = y * w + x;
+                    if (markerZone[i])
+                        continue;
+                    total++;
+                    if (white[i])
+                        pale++;
+                }
+            }
+
+            return total >= 100 && pale >= 0.35 * total;
+        }
+
+
+        // The open rectangle between the four marker zones. Wood outside that frame is floor, not the board.
+        static void FillArena(bool[] arena, int w, int h, List<PointF[]> zones)
+        {
+            if (zones == null || zones.Count < 2)
+                return;
+
+            PointF[] centres = new PointF[zones.Count];
+            for (int i = 0; i < zones.Count; i++)
+                centres[i] = Centre(zones[i]);
+
+            if (centres.Length == 4)
+            {
+                // Order TL, TR, BR, BL by angle around the middle so FillQuad gets a simple ring.
+                PointF mid = Centre(centres);
+                Array.Sort(centres, (a, b) =>
+                {
+                    double aa = Math.Atan2(a.Y - mid.Y, a.X - mid.X);
+                    double bb = Math.Atan2(b.Y - mid.Y, b.X - mid.X);
+                    return aa.CompareTo(bb);
+                });
+                FillQuad(arena, w, h, centres);
+                return;
+            }
+
+            float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+            foreach (PointF c in centres)
+            {
+                left = Math.Min(left, c.X);
+                top = Math.Min(top, c.Y);
+                right = Math.Max(right, c.X);
+                bottom = Math.Max(bottom, c.Y);
+            }
+
+            FillQuad(arena, w, h, new[]
+            {
+                new PointF(left, top),
+                new PointF(right, top),
+                new PointF(right, bottom),
+                new PointF(left, bottom)
+            });
+        }
+
+
+        static bool AnyArena(bool[] arena)
+        {
+            for (int i = 0; i < arena.Length; i++)
+            {
+                if (arena[i])
+                    return true;
+            }
+
+            return false;
         }
 
 

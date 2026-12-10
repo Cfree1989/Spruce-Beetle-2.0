@@ -600,11 +600,10 @@ namespace SpruceBeetle.Create
         }
 
 
-        // Profile across the edge of brightness plus orange, averaged over a short strip along it. Pine is
-        // bright and orange, so its edge is a steep drop going outward, even onto pale grey concrete of the
-        // same brightness. The outermost strong drop with wood colour just inside it wins: a rounded arris or
-        // a shaded end is still board, and grain lines inside do not matter. A lit side face also counts as
-        // board, so keep the board near the middle of the frame, where side faces are hidden.
+        // Profile across the edge of brightness plus orange, averaged over a short strip along it. Pine on a
+        // dark floor is bright and orange, so its edge is a steep drop going outward. On a white mat the board
+        // is darker than the paper, so the same walk finds a rise in brightness and a drop in orange; that
+        // inverted step is handled below. The outermost strong step with wood colour just inside it wins.
         static bool EdgeAcross(byte[] gray, byte[] yellow, int w, int h, double px, double py, double nx, double ny,
             double tx, double ty, double search, out double offset)
         {
@@ -637,40 +636,64 @@ namespace SpruceBeetle.Create
             }
 
             double[] slope = new double[count];
+            for (int i = 1; i < count - 1; i++)
+                slope[i] = 0.5 * (profile[i + 1] - profile[i - 1]);
+
+            // Wood to background, from the ends of the profile. Positive: wood brighter (dark floor).
+            // Negative: wood darker (white mat).
+            double contrast = Mean(profile, 0, 4) - Mean(profile, count - 5, count - 1);
+            bool woodBrighter = contrast >= 20;
+            bool woodDarker = contrast <= -20;
+            if (!woodBrighter && !woodDarker)
+            {
+                // Brightness alone can cancel orange on a pale mat. Use orange drop as the edge signal.
+                contrast = Mean(orange, 0, 4) - Mean(orange, count - 5, count - 1);
+                if (contrast < 20)
+                    return false;
+                for (int i = 0; i < count; i++)
+                    profile[i] = orange[i];
+                for (int i = 1; i < count - 1; i++)
+                    slope[i] = 0.5 * (profile[i + 1] - profile[i - 1]);
+                woodBrighter = true;
+            }
+
+            double absContrast = Math.Abs(contrast);
             double steepest = 0;
             for (int i = 1; i < count - 1; i++)
             {
-                slope[i] = 0.5 * (profile[i + 1] - profile[i - 1]);
-                if (-slope[i] > steepest)
-                    steepest = -slope[i];
+                double strength = woodBrighter ? -slope[i] : slope[i];
+                if (strength > steepest)
+                    steepest = strength;
             }
 
             // Grey levels per pixel. Below this it is grain or noise, not the board's edge.
             if (steepest < 4)
                 return false;
 
-            // Wood to floor, from the ends of the profile.
-            double contrast = Mean(profile, 0, 4) - Mean(profile, count - 5, count - 1);
-            if (contrast < 20)
-                return false;
-
             int best = -1;
             int innermost = -1;
             for (int i = count - 3; i >= 2; i--)
             {
-                if (-slope[i] < 0.5 * steepest || slope[i] > slope[i - 1] || slope[i] > slope[i + 1])
+                double strength = woodBrighter ? -slope[i] : slope[i];
+                bool peak = woodBrighter
+                    ? slope[i] <= slope[i - 1] && slope[i] <= slope[i + 1]
+                    : slope[i] >= slope[i - 1] && slope[i] >= slope[i + 1];
+                if (strength < 0.5 * steepest || !peak)
                     continue;
-                // A real edge stays darker past the drop. A crack or a dark fleck in the floor comes back up.
-                double step = Mean(profile, i - 8, i - 3) - Mean(profile, i + 3, i + 8);
-                if (step < 0.25 * contrast)
+                // A real edge keeps the outside on the other side of the step.
+                double step = woodBrighter
+                    ? Mean(profile, i - 8, i - 3) - Mean(profile, i + 3, i + 8)
+                    : Mean(profile, i + 3, i + 8) - Mean(profile, i - 8, i - 3);
+                if (step < 0.25 * absContrast)
                     continue;
                 innermost = i;
-                bool woodInside = Mean(orange, i - 8, i - 3) >= 0.25 * Mean(bright, i - 8, i - 3);
+                bool woodInside = Mean(orange, i - 8, i - 3) >= 0.25 * Mean(bright, i - 8, i - 3)
+                    || Mean(orange, i - 8, i - 3) >= 20;
                 if (woodInside && best < 0)
                     best = i;
             }
 
-            // Very pale wood can fail the colour test. Then take the first drop out from the board.
+            // Very pale wood can fail the colour test. Then take the first step out from the board.
             if (best < 0)
                 best = innermost;
             if (best < 0)

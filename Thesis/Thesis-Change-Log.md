@@ -50,6 +50,19 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-10 — fix: Measure finds the whole board on a white calibration mat
+
+- **Motivation:** Stock Bank intake. User photo on the printed white measure mat: 4 markers OK (off square 0.045 in), but the green outline covered only the right half of the board (4.20 × 7.71 in, "1 of 4 edges fitted"). Accept would store the wrong scrap size.
+- **Diagnosis:** Sampling the screenshot: paper ~RGB(215,216,218), board ~RGB(170,132,75). Wood is darker than the sheet. The floor-mode path needs wood brighter than the background (Otsu "bright" + orange), and `FitEdges` looks for a bright-to-dark step outward. Both assumptions fail on a white mat, so the mask shrinks and edges stay rough.
+- **Files:** `Create/BoardMeasure.cs`, `Create/MarkerScale.cs`, `Documentation/Component-Reference.md`
+- **Before → after:**
+  - Detect white mat when the area between markers is ≥35% paper-white.
+  - Mat path: wood = orange / mid-tone on the sheet inside the marker arena; skip the lit-floor split that keeps the brighter scrap; status adds "White mat."
+  - `FitEdges`: if the profile rises going outward (wood darker than paper), fit that rise; if brightness cancels orange, fall back to an orange drop.
+  - Dark-floor path unchanged.
+- **Result / observation:** Debug build compiles. `bin/Debug/net48/SpruceBeetle.gha` and `Compiled/SpruceBeetle/SpruceBeetle.gha` updated. Python mask sim on a synthetic 8×4 in board on a white sheet recovered the full footprint (~1.01× length/width). Not yet re-tested on the user's live photo in Rhino.
+- **Follow-ups:** Close/reload Grasshopper if it still has the old `.gha`. Open the same mat photo, confirm the green box covers the whole board and the status says "White mat" with more edges fitted, then Accept into Bank Add. If a pale board still splits, click the board before Accept.
+
 ### 2026-12-10 — setup: Repo folder sweep
 
 - **Motivation:** Shop files, upstream demos, and literature PDFs were mixed in ways that made unused-looking folders hard to tell from the plugin. The prebuilt `.gha` in `Compiled/` was still the June snapshot.
