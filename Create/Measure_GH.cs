@@ -257,6 +257,9 @@ namespace SpruceBeetle.Create
         int _settleFrames;
         string _tuneNote;
         bool _syncingSliders;
+        readonly Timer _sliderDelay;
+        int _appliedExposure = int.MinValue;
+        int _appliedGain = int.MinValue;
 
 
         public MeasureWindow(Measure_GH component)
@@ -406,6 +409,10 @@ namespace SpruceBeetle.Create
             Controls.Add(_picture);
             Controls.Add(bar);
 
+            _sliderDelay = new Timer();
+            _sliderDelay.Interval = 200;
+            _sliderDelay.Tick += delegate { ApplySliders(); };
+
             FillCameras();
 
             _timer = new Timer();
@@ -478,14 +485,16 @@ namespace SpruceBeetle.Create
                 _status.Text = device.Name + " at " + best.FrameSize.Width + " x " + best.FrameSize.Height + ".";
             }
 
-            _tuneOnNextFrame = true;
             _settleFrames = 0;
             _tuneNote = null;
-            CameraTune.AllowAuto(device.MonikerString);
+            string savedNote;
+            _tuneOnNextFrame = !CameraTune.ApplySaved(device.MonikerString, out savedNote);
+            if (_tuneOnNextFrame)
+                CameraTune.AllowAuto(device.MonikerString);
             SyncSlidersFromCamera();
             _camera.NewFrame += OnNewFrame;
             _camera.Start();
-            _status.Text = (_status.Text + " Settling exposure...").Trim();
+            _status.Text = (_status.Text + (_tuneOnNextFrame ? " Settling exposure..." : " " + savedNote)).Trim();
         }
 
 
@@ -509,19 +518,15 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Each driver write stalls the preview, so slider moves wait until the drag pauses.
         void OnExposureScroll(object sender, EventArgs e)
         {
             if (_syncingSliders)
                 return;
-            FilterInfo device = _cameras.SelectedItem as FilterInfo;
-            if (device == null)
-                return;
-
+            _exposureLabel.Text = ExposureText(_exposure.Value);
             _tuneOnNextFrame = false;
-            if (CameraTune.SetExposure(device.MonikerString, _exposure.Value))
-                _exposureLabel.Text = "Exposure " + _exposure.Value;
-            else
-                _status.Text = "Could not set exposure on this camera.";
+            _sliderDelay.Stop();
+            _sliderDelay.Start();
         }
 
 
@@ -529,15 +534,49 @@ namespace SpruceBeetle.Create
         {
             if (_syncingSliders)
                 return;
+            _gainLabel.Text = "Gain " + _gain.Value;
+            _tuneOnNextFrame = false;
+            _sliderDelay.Stop();
+            _sliderDelay.Start();
+        }
+
+
+        void ApplySliders()
+        {
+            _sliderDelay.Stop();
             FilterInfo device = _cameras.SelectedItem as FilterInfo;
             if (device == null)
                 return;
 
-            _tuneOnNextFrame = false;
-            if (CameraTune.SetGain(device.MonikerString, _gain.Value))
-                _gainLabel.Text = "Gain " + _gain.Value;
-            else
-                _status.Text = "Could not set gain on this camera.";
+            bool ok = true;
+            if (_exposure.Enabled && _exposure.Value != _appliedExposure)
+            {
+                ok &= CameraTune.SetExposure(device.MonikerString, _exposure.Value);
+                _appliedExposure = _exposure.Value;
+            }
+
+            if (_gain.Enabled && _gain.Value != _appliedGain)
+            {
+                ok &= CameraTune.SetGain(device.MonikerString, _gain.Value);
+                _appliedGain = _gain.Value;
+            }
+
+            if (!ok)
+            {
+                _status.Text = "Could not change this camera's exposure or gain.";
+                return;
+            }
+
+            CameraTune.Save(device.MonikerString, _exposure.Value, _gain.Value);
+            _status.Text = _exposure.Value < CameraTune.ShortestSteadyExposure
+                ? "Saved. Exposure shorter than 1/120 s shows the light flicker as bands. Use Gain to darken."
+                : "Saved exposure " + _exposure.Value + ", gain " + _gain.Value + ".";
+        }
+
+
+        static string ExposureText(int value)
+        {
+            return "Exposure " + value + (value < CameraTune.ShortestSteadyExposure ? " (bands)" : "");
         }
 
 
@@ -565,7 +604,8 @@ namespace SpruceBeetle.Create
                     if (value > max) value = max;
                     _exposure.Value = value;
                     _exposure.Enabled = true;
-                    _exposureLabel.Text = "Exposure " + value;
+                    _appliedExposure = value;
+                    _exposureLabel.Text = ExposureText(value);
                 }
                 else
                 {
@@ -581,6 +621,7 @@ namespace SpruceBeetle.Create
                     if (value > max) value = max;
                     _gain.Value = value;
                     _gain.Enabled = true;
+                    _appliedGain = value;
                     _gainLabel.Text = "Gain " + value;
                 }
                 else
@@ -954,6 +995,7 @@ namespace SpruceBeetle.Create
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             _timer.Stop();
+            _sliderDelay.Stop();
             StopCamera();
             if (_frame != null)
                 _frame.Dispose();

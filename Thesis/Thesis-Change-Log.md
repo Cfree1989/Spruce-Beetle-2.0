@@ -50,6 +50,15 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-15 — fix: Measure exposure sliders debounce, save per camera, avoid flicker bands
+
+- **Motivation:** First live use of the sliders: Exposure slider stuttered, horizontal bands covered the mat, gain read **255**, and the user asked whether settings save. Detect on that frame read 3.43 × 10.28 in (outline covered only part of the board); status showed `Top face, camera 34.4 in up` against the user's ~33 in tape.
+- **Diagnosis:** Each TrackBar Scroll tick opened the DirectShow filter and wrote the driver, stalling the preview. Exposure −9 is about 1/512 s; 60 Hz mains lights flicker at 120 Hz, so any shutter shorter than about 1/120 s bands. Yesterday's clean look was −7 (1/128 s). Settle-and-lock had frozen auto's short shutter with gain at its 255 ceiling.
+- **Files:** `Create/CameraTune.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Every slider tick wrote the camera, nothing persisted, auto lock could freeze −9 / gain 255 → slider writes wait 200 ms after the drag pauses and skip unchanged values. Exposure + gain are saved per camera moniker to `%APPDATA%\SpruceBeetle\measure-camera.txt` and applied on start (with 60 Hz and backlight off) instead of the auto settle. Label shows `(bands)` below −7. When auto settles shorter than −7, the lock holds −7 and drops gain to its minimum.
+- **Result / observation:** Builds. Live check pending after Rhino reload. Camera height estimate 34.4 in vs ~33 in tape is within the expected FOV-guess error.
+- **Follow-ups:** Set Exposure −7, lower Gain until the mat is white but not clipped, reopen Measure to confirm the saved pair loads. Re-measure the 14.875 in board once the full board is outlined.
+
 ### 2026-12-15 — feature: Measure window Exposure and Gain sliders
 
 - **Motivation:** With shop lights on the white mat the locked C920 look was too bright (board washed; Detect only covered part of the length). User asked how to adjust brightness themselves and whether settings could live in the Measure window instead of an external DirectShow probe.
