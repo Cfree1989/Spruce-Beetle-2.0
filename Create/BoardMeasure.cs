@@ -19,6 +19,10 @@ namespace SpruceBeetle.Create
         // Set when printed markers were found. Each is a 3x3 image-to-inch mapping on the board's plane.
         public double[][] Mappings;
         public int MarkerCount;
+        // Board top is closer to the camera than the mat. PlanSize multiplies by this so the reading
+        // is the top face, not the larger projection on the marker plane. 1 means no correction.
+        public double HeightScale = 1;
+        public double CameraHeight;
 
 
         public static BoardMeasure FromBitmap(Bitmap source, double squareInches)
@@ -31,6 +35,12 @@ namespace SpruceBeetle.Create
         // wood nearest the middle of the markers, leaving out wood that a marker sits on.
         public static BoardMeasure FromBitmap(Bitmap source, double squareInches, PointF? pick)
         {
+            return FromBitmap(source, squareInches, pick, 0);
+        }
+
+
+        public static BoardMeasure FromBitmap(Bitmap source, double squareInches, PointF? pick, double thickness)
+        {
             BoardMeasure result = new BoardMeasure();
             result.Corners = new PointF[4];
             if (source == null)
@@ -41,9 +51,10 @@ namespace SpruceBeetle.Create
 
             double[][] mappings;
             PointF[][] quads;
+            int[] markerIds;
             double markerFit;
             string markerError;
-            bool markers = MarkerScale.Find(source, out mappings, out quads, out markerFit, out markerError);
+            bool markers = MarkerScale.Find(source, out mappings, out quads, out markerIds, out markerFit, out markerError);
 
             if (!markers && squareInches <= 0)
             {
@@ -288,6 +299,9 @@ namespace SpruceBeetle.Create
                     result.Mappings = mappings;
                     result.MarkerCount = quads.Length;
                     result.Corners = box;
+                    result.CameraHeight = MarkerScale.CameraHeightInches(source, markerIds, quads);
+                    if (thickness > 0 && result.CameraHeight > thickness + 1)
+                        result.HeightScale = (result.CameraHeight - thickness) / result.CameraHeight;
                     result.PlanSize(box, out result.PlanWidth, out result.PlanHeight);
                     result.Ok = true;
                     result.InchesPerPixel = 0;
@@ -296,10 +310,14 @@ namespace SpruceBeetle.Create
                         : mappings.Length == 1
                             ? quads.Length + " markers, off square by " + markerFit.ToString("0.000") + " in. "
                             : quads.Length + " markers disagree, so each was used alone. ";
+                    string heightText = result.HeightScale < 0.999
+                        ? " Top face, camera " + result.CameraHeight.ToString("0.0") + " in up."
+                        : "";
                     result.Message = markerText
                         + Math.Min(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in by "
                         + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in. "
                         + (fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.")
+                        + heightText
                         + note;
                     return result;
                 }
@@ -376,8 +394,8 @@ namespace SpruceBeetle.Create
                 b[i] = Distance(p1, p2);
             }
 
-            planA = Median(a);
-            planB = Median(b);
+            planA = Median(a) * HeightScale;
+            planB = Median(b) * HeightScale;
         }
 
 

@@ -50,6 +50,31 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-14 — fix: Measure scales board size from mat plane to board top
+
+- **Motivation:** Markers are printed on the 20 × 30 in mat, all 2.00 in. The board sits on the mat, so the top face is 1.5 in closer to the camera. Latest live reading with 4 markers: **3.64 × 16.30 in** for a board taped at **14.875 in** long. Outline looked correct.
+- **Files:** `Create/MarkerScale.cs`, `Create/BoardMeasure.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Marker mapping stayed on the mat plane, so the board read large. `Find` now also returns marker IDs. New `CameraHeightInches` runs SolvePnP on the known 30 × 20 layout (inset 0.25 in, IDs 0–3 upright) with the C920 70.42° horizontal FOV. Measure passes Thickness into `FromBitmap`. `PlanSize` multiplies by `(H − T) / H`. Status adds `Top face, camera N in up.`
+- **Result / observation:** Builds to `obj/Debug/net48` (Rhino still locks `bin`). Synthetic overhead camera at 18 in, board 3.47 × 14.875 at Z = 1.5: uncorrected 3.79 × 16.23, corrected 3.47 × 14.875. Not yet re-read on the live C920.
+- **Follow-ups:** Close Rhino, reload, Detect the same board. Status height should be near a tape from lens to mat. Length should move toward 14.875. If height is far off, the FOV guess is wrong and we can take a measured camera height instead.
+
+### 2026-12-14 — fix: Lock C920 exposure so shop lights do not darken Measure
+
+- **Motivation:** User turned lights on the white mat; the HD Pro Webcam C920 stayed dark and showed horizontal bands. Auto exposure was shortening the shutter.
+- **Diagnosis:** DirectShow probe of the connected C920: exposure was Auto at **-8** (range -11 to -2, default -5). Power-line frequency already 60 Hz. Gain was 109. Short shutter under shop lights reads as banding and drops marker contrast (live frame found 2 of 4 markers).
+- **Files:** `Create/CameraTune.cs` (new), `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Measure started the camera with driver auto exposure → on start, and again on the first frame, it sets exposure to the camera default in Manual (-5 on this C920), 60 Hz anti-flicker when VideoProcAmp property 13 exists, gain 32, backlight compensation off. New **Camera** button opens the driver property page.
+- **Result / observation:** Applied Manual -5 on the live C920. User screenshot immediately after: mat fully blown out, markers washed, "No board found." Gain had risen to 237 while exposure stayed at -5. Forced default exposure was too long for the lit white mat.
+- **Follow-ups:** Darken the live camera, then lock the settled auto value instead of the camera default.
+
+### 2026-12-14 — fix: Settle C920 auto exposure, then freeze it
+
+- **Motivation:** Locking the C920 at its default exposure (-5) plus extra gain blew out the white mat. Measure could not see the board.
+- **Files:** `Create/CameraTune.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** On camera start, Measure forced exposure default -5 and gain 32 → it turns auto exposure back on, waits about 20 frames, then freezes the settled shutter and the current gain. Live camera was set back to Manual -7 and gain 0 so the blown preview could recover before the plugin reload.
+- **Result / observation:** Live camera set to Manual **-7**. User: "oh thats perfect." Recheck: exposure still Manual -7; gain had drifted back to 109 (auto gain still moving). Plugin rebuilt to `obj`/`Compiled`. Rhino still holds `bin\Debug\net48` until restart.
+- **Follow-ups:** Close Rhino so Measure can settle auto, then freeze. If that freeze lands away from this -7 look, pin -7 for this C920.
+
 ### 2026-12-10 — fix: White-mat Measure drops soft shadow that tilted the box
 
 - **Motivation:** After white-mat mode, the user's photo still read 4.66 × 16.75 in with the green box tilted into the paper ("0 of 4 edges fitted. White mat."). They asked whether shadows or curled markers caused it.

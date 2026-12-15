@@ -21,8 +21,17 @@ namespace SpruceBeetle.Create
         // sit from perfect 2 in squares under the shared mapping (0 for one marker).
         public static bool Find(Bitmap source, out double[][] mappings, out PointF[][] quads, out double fit, out string error)
         {
+            int[] ids;
+            return Find(source, out mappings, out quads, out ids, out fit, out error);
+        }
+
+
+        public static bool Find(Bitmap source, out double[][] mappings, out PointF[][] quads, out int[] markerIds,
+            out double fit, out string error)
+        {
             mappings = null;
             quads = null;
+            markerIds = null;
             fit = 0;
             error = null;
             if (source == null)
@@ -60,6 +69,7 @@ namespace SpruceBeetle.Create
 
                         List<double[]> found = new List<double[]>();
                         List<PointF[]> foundQuads = new List<PointF[]>();
+                        List<int> foundIds = new List<int>();
                         for (int i = 0; i < ids.Length; i++)
                         {
                             if (ids[i] < 0 || ids[i] > 3 || corners[i].Length != 4)
@@ -96,6 +106,7 @@ namespace SpruceBeetle.Create
                             for (int k = 0; k < 4; k++)
                                 quad[k] = new PointF(src[k].X, src[k].Y);
                             foundQuads.Add(quad);
+                            foundIds.Add(ids[i]);
                         }
 
                         if (found.Count == 0)
@@ -103,6 +114,7 @@ namespace SpruceBeetle.Create
 
                         mappings = found.ToArray();
                         quads = foundQuads.ToArray();
+                        markerIds = foundIds.ToArray();
 
                         // Each marker alone stretches its own 2 in square across the whole board, so small corner
                         // errors become large ones at the far end.
@@ -227,6 +239,131 @@ namespace SpruceBeetle.Create
             if (fit > 0.1)
                 return null;
             return h;
+        }
+
+
+        // Camera height above the mat, in inches. The four printed markers sit at known places on the
+        // 30 x 20 in sheet, so SolvePnP can recover the camera pose. Height is along the mat normal.
+        // Focal length uses the C920 horizontal field of view; other overhead webcams are close enough
+        // for this correction. Returns 0 when the pose cannot be solved.
+        public static double CameraHeightInches(Bitmap source, int[] markerIds, PointF[][] quads)
+        {
+            if (source == null || markerIds == null || quads == null || markerIds.Length == 0
+                || markerIds.Length != quads.Length)
+                return 0;
+
+            try
+            {
+                List<Point3f> objectPoints = new List<Point3f>();
+                List<Point2f> imagePoints = new List<Point2f>();
+                for (int m = 0; m < markerIds.Length; m++)
+                {
+                    Point3f[] world = MatCorners(markerIds[m]);
+                    if (world == null || quads[m] == null || quads[m].Length != 4)
+                        continue;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        objectPoints.Add(world[k]);
+                        imagePoints.Add(new Point2f(quads[m][k].X, quads[m][k].Y));
+                    }
+                }
+
+                if (objectPoints.Count < 4)
+                    return 0;
+
+                double hfov = 70.42 * Math.PI / 180.0;
+                double fx = (source.Width / 2.0) / Math.Tan(hfov / 2.0);
+                double fy = fx;
+                Mat camera = new Mat(3, 3, MatType.CV_64FC1);
+                Mat dist = new Mat(1, 5, MatType.CV_64FC1, Scalar.All(0));
+                Mat rvec = new Mat();
+                Mat tvec = new Mat();
+                Mat rotation = new Mat();
+                try
+                {
+                    camera.Set<double>(0, 0, fx);
+                    camera.Set<double>(0, 1, 0);
+                    camera.Set<double>(0, 2, source.Width / 2.0);
+                    camera.Set<double>(1, 0, 0);
+                    camera.Set<double>(1, 1, fy);
+                    camera.Set<double>(1, 2, source.Height / 2.0);
+                    camera.Set<double>(2, 0, 0);
+                    camera.Set<double>(2, 1, 0);
+                    camera.Set<double>(2, 2, 1);
+
+                    Cv2.SolvePnP(InputArray.Create(objectPoints.ToArray()), InputArray.Create(imagePoints.ToArray()),
+                        camera, dist, rvec, tvec);
+                    Cv2.Rodrigues(rvec, rotation);
+                    // Camera centre in mat coordinates: C = -R^T t. Height is |C.z| if the mat is Z = 0.
+                    double r02 = rotation.At<double>(0, 2);
+                    double r12 = rotation.At<double>(1, 2);
+                    double r22 = rotation.At<double>(2, 2);
+                    double tx = tvec.At<double>(0);
+                    double ty = tvec.At<double>(1);
+                    double tz = tvec.At<double>(2);
+                    double cz = -(r02 * tx + r12 * ty + r22 * tz);
+                    double height = Math.Abs(cz);
+                    if (height < 6 || height > 96)
+                        return 0;
+                    return height;
+                }
+                finally
+                {
+                    camera.Dispose();
+                    dist.Dispose();
+                    rvec.Dispose();
+                    tvec.Dispose();
+                    rotation.Dispose();
+                }
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+
+
+        // ArUco corner order: marker top-left, top-right, bottom-right, bottom-left, with the marker upright
+        // on the mat. World origin is the mat's lower-left, X right, Y up, Z toward the camera.
+        static Point3f[] MatCorners(int id)
+        {
+            const double matW = 30.0;
+            const double matH = 20.0;
+            const double inset = 0.25;
+            double x0;
+            double y0;
+            if (id == 0)
+            {
+                x0 = inset;
+                y0 = matH - inset - MarkerInches;
+            }
+            else if (id == 1)
+            {
+                x0 = matW - inset - MarkerInches;
+                y0 = matH - inset - MarkerInches;
+            }
+            else if (id == 2)
+            {
+                x0 = matW - inset - MarkerInches;
+                y0 = inset;
+            }
+            else if (id == 3)
+            {
+                x0 = inset;
+                y0 = inset;
+            }
+            else
+            {
+                return null;
+            }
+
+            return new[]
+            {
+                new Point3f((float)x0, (float)(y0 + MarkerInches), 0f),
+                new Point3f((float)(x0 + MarkerInches), (float)(y0 + MarkerInches), 0f),
+                new Point3f((float)(x0 + MarkerInches), (float)y0, 0f),
+                new Point3f((float)x0, (float)y0, 0f)
+            };
         }
 
 

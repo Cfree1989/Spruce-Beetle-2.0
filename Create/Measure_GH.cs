@@ -249,6 +249,9 @@ namespace SpruceBeetle.Create
         bool _busy;
         // A click on the board, in photo pixels. Kept for later webcam frames until Detect or a new picture.
         PointF? _pick;
+        bool _tuneOnNextFrame;
+        int _settleFrames;
+        string _tuneNote;
 
 
         public MeasureWindow(Measure_GH component)
@@ -309,6 +312,13 @@ namespace SpruceBeetle.Create
             accept.Height = 23;
             accept.Click += OnAccept;
 
+            Button cameraSettings = new Button();
+            cameraSettings.Text = "Camera";
+            cameraSettings.Left = 610;
+            cameraSettings.Top = 7;
+            cameraSettings.Width = 80;
+            cameraSettings.Click += OnCameraSettings;
+
             _numbers = new Label();
             _numbers.Left = 8;
             _numbers.Top = 40;
@@ -328,6 +338,7 @@ namespace SpruceBeetle.Create
             bar.Controls.Add(photo);
             bar.Controls.Add(reset);
             bar.Controls.Add(accept);
+            bar.Controls.Add(cameraSettings);
             bar.Controls.Add(_numbers);
             bar.Controls.Add(_status);
 
@@ -406,8 +417,32 @@ namespace SpruceBeetle.Create
                 _status.Text = device.Name + " at " + best.FrameSize.Width + " x " + best.FrameSize.Height + ".";
             }
 
+            _tuneOnNextFrame = true;
+            _settleFrames = 0;
+            _tuneNote = null;
+            CameraTune.AllowAuto(device.MonikerString);
             _camera.NewFrame += OnNewFrame;
             _camera.Start();
+            _status.Text = (_status.Text + " Settling exposure...").Trim();
+        }
+
+
+        void OnCameraSettings(object sender, EventArgs e)
+        {
+            if (_camera == null)
+            {
+                _status.Text = "Open the camera first.";
+                return;
+            }
+
+            try
+            {
+                _camera.DisplayPropertyPage(Handle);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "This camera has no settings page. " + ex.Message;
+            }
         }
 
 
@@ -422,6 +457,23 @@ namespace SpruceBeetle.Create
 
             BeginInvoke(new Action(delegate
             {
+                if (_tuneOnNextFrame && _camera != null)
+                {
+                    _settleFrames++;
+                    // About one second at the C920 frame rate, so auto can match the lights first.
+                    if (_settleFrames >= 20)
+                    {
+                        _tuneOnNextFrame = false;
+                        FilterInfo device = _cameras.SelectedItem as FilterInfo;
+                        if (device != null)
+                        {
+                            _tuneNote = CameraTune.ApplyShopDefaults(device.MonikerString);
+                            if (!string.IsNullOrEmpty(_tuneNote))
+                                _status.Text = device.Name + "  " + _tuneNote;
+                        }
+                    }
+                }
+
                 Bitmap previous = _frame;
                 _frame = copy;
                 _frameVersion++;
@@ -491,6 +543,7 @@ namespace SpruceBeetle.Create
             int frameVersion = _frameVersion;
             int sourceVersion = _sourceVersion;
             double square = _component.SquareInches;
+            double thickness = _component.Thickness;
             PointF? pick = _pick;
             _busy = true;
 
@@ -500,7 +553,7 @@ namespace SpruceBeetle.Create
                 string error = null;
                 try
                 {
-                    measured = BoardMeasure.FromBitmap(shot, square, pick);
+                    measured = BoardMeasure.FromBitmap(shot, square, pick, thickness);
                 }
                 catch (Exception ex)
                 {
