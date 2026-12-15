@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using AForge.Video;
 using AForge.Video.DirectShow;
@@ -254,14 +255,22 @@ namespace SpruceBeetle.Create
         // A click on the board, in photo pixels. Kept for later webcam frames until Detect or a new picture.
         PointF? _pick;
         bool _tuneOnNextFrame;
-        int _settleFrames;
-        string _tuneNote;
+        DateTime _settleStart;
         bool _syncingSliders;
         readonly Timer _sliderDelay;
         DateTime _lastFrame;
         bool _restartedStall;
         int _appliedExposure = int.MinValue;
         int _appliedGain = int.MinValue;
+        CameraTune _tune;
+        // Bumped by every open and stop, so a camera that finishes opening after the user moved on is dropped.
+        int _cameraRequest;
+        Task _stopping = Task.FromResult(0);
+        // The newest camera frame not yet shown. Older ones are dropped, so a busy window thread cannot
+        // pile up full-size copies in memory.
+        readonly object _pendingLock = new object();
+        Bitmap _pending;
+        int _framePosted;
 
 
         public MeasureWindow(Measure_GH component)
@@ -489,52 +498,163 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Opening, stopping and every driver call run off the window thread. This window lives on Rhino's
+        // own thread, so a camera that hangs in its driver would otherwise freeze Rhino.
         void OnCameraChanged(object sender, EventArgs e)
         {
             FilterInfo device = _cameras.SelectedItem as FilterInfo;
             if (device == null)
                 return;
 
-            StopCamera();
+            if (sender != null)
+                _restartedStall = false;
+            Task stopping = StopCamera();
             _holdCorners = false;
             _pick = null;
             _sourceVersion++;
-            _camera = new VideoCaptureDevice(device.MonikerString);
+            int request = ++_cameraRequest;
+            DisableSliders();
+            _status.Text = "Opening " + device.Name + "...";
 
-            // Cameras often start at 640 x 480, about 0.05 in per pixel across a board. Ask for the most pixels.
-            VideoCapabilities best = null;
-            try
+            Task.WhenAny(stopping, Task.Delay(3000)).ContinueWith(delegate
             {
-                foreach (VideoCapabilities option in _camera.VideoCapabilities)
+                if (!stopping.IsCompleted)
                 {
-                    long pixels = (long)option.FrameSize.Width * option.FrameSize.Height;
-                    if (best == null || pixels > (long)best.FrameSize.Width * best.FrameSize.Height)
-                        best = option;
+                    OnUi(delegate
+                    {
+                        if (request == _cameraRequest)
+                            _status.Text = "The last camera did not stop. Unplug it for 10 s, plug it back in, then pick it in the list.";
+                    });
+                    return;
+                }
+
+                VideoCaptureDevice camera;
+                VideoCapabilities size;
+                try
+                {
+                    camera = new VideoCaptureDevice(device.MonikerString);
+                    size = PickResolution(camera);
+                    if (size != null)
+                        camera.VideoResolution = size;
+                }
+                catch (Exception ex)
+                {
+                    OnUi(delegate
+                    {
+                        if (request == _cameraRequest)
+                            _status.Text = "Could not open " + device.Name + ". " + ex.Message;
+                    });
+                    return;
+                }
+
+                OnUi(delegate { StartCamera(request, device, camera, size); });
+            });
+        }
+
+
+        // Largest size that still runs at 15 fps or more, capped at 1920 x 1080. The C920's larger sizes are
+        // uncompressed at a few frames a second and load a USB 2.0 link far harder.
+        static VideoCapabilities PickResolution(VideoCaptureDevice camera)
+        {
+            const long MaxPixels = 1920L * 1080L;
+            VideoCapabilities best = null;
+            int bestRank = -1;
+            foreach (VideoCapabilities option in camera.VideoCapabilities)
+            {
+                long pixels = (long)option.FrameSize.Width * option.FrameSize.Height;
+                bool smooth = option.AverageFrameRate >= 15;
+                int rank = (smooth ? 2 : 0) + (pixels <= MaxPixels ? 1 : 0);
+                if (best == null || rank > bestRank
+                    || (rank == bestRank && pixels > (long)best.FrameSize.Width * best.FrameSize.Height))
+                {
+                    best = option;
+                    bestRank = rank;
                 }
             }
-            catch (Exception)
+
+            return best;
+        }
+
+
+        void StartCamera(int request, FilterInfo device, VideoCaptureDevice camera, VideoCapabilities size)
+        {
+            if (request != _cameraRequest || IsDisposed)
             {
-                best = null;
+                Task.Run(delegate
+                {
+                    try
+                    {
+                        camera.SignalToStop();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                });
+                return;
             }
 
-            if (best != null)
-            {
-                _camera.VideoResolution = best;
-                _status.Text = device.Name + " at " + best.FrameSize.Width + " x " + best.FrameSize.Height + ".";
-            }
-
-            _settleFrames = 0;
-            _tuneNote = null;
+            _camera = camera;
+            _tune = new CameraTune(device.MonikerString);
+            _tuneOnNextFrame = false;
+            _settleStart = DateTime.MinValue;
             _lastFrame = DateTime.Now;
-            _restartedStall = false;
-            string savedNote;
-            _tuneOnNextFrame = !CameraTune.ApplySaved(device.MonikerString, out savedNote);
-            if (_tuneOnNextFrame)
-                CameraTune.AllowAuto(device.MonikerString);
-            SyncSlidersFromCamera();
             _camera.NewFrame += OnNewFrame;
+            _camera.PlayingFinished += OnPlayingFinished;
             _camera.Start();
-            _status.Text = (_status.Text + (_tuneOnNextFrame ? " Settling exposure..." : " " + savedNote)).Trim();
+
+            string opened = device.Name + (size == null
+                ? "."
+                : " at " + size.FrameSize.Width + " x " + size.FrameSize.Height + ", " + size.AverageFrameRate + " fps.");
+            _status.Text = opened;
+
+            CameraTune tune = _tune;
+            tune.Post(delegate (CameraTune t)
+            {
+                string note;
+                bool saved = t.ApplySaved(out note);
+                if (!saved)
+                    t.AllowAuto();
+                CameraTune.Levels levels = t.Read();
+                OnUi(delegate
+                {
+                    if (tune != _tune)
+                        return;
+                    ShowLevels(levels);
+                    _tuneOnNextFrame = !saved;
+                    _settleStart = DateTime.MinValue;
+                    _status.Text = opened + " " + (saved ? note : "Settling exposure...");
+                });
+            });
+        }
+
+
+        void OnPlayingFinished(object sender, ReasonToFinishPlaying reason)
+        {
+            if (reason != ReasonToFinishPlaying.DeviceLost)
+                return;
+
+            OnUi(delegate
+            {
+                if (sender != _camera)
+                    return;
+                StopCamera();
+                _status.Text = "The camera disconnected. Plug it straight into the PC, then pick it in the list.";
+            });
+        }
+
+
+        void OnUi(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated)
+                return;
+            try
+            {
+                BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+                // The window closed.
+            }
         }
 
 
@@ -549,7 +669,7 @@ namespace SpruceBeetle.Create
             try
             {
                 _camera.DisplayPropertyPage(Handle);
-                SyncSlidersFromCamera();
+                RequestLevels();
             }
             catch (Exception ex)
             {
@@ -584,33 +704,40 @@ namespace SpruceBeetle.Create
         void ApplySliders()
         {
             _sliderDelay.Stop();
-            FilterInfo device = _cameras.SelectedItem as FilterInfo;
-            if (device == null)
+            CameraTune tune = _tune;
+            if (tune == null)
                 return;
 
-            bool ok = true;
-            if (_exposure.Enabled && _exposure.Value != _appliedExposure)
-            {
-                ok &= CameraTune.SetExposure(device.MonikerString, _exposure.Value);
-                _appliedExposure = _exposure.Value;
-            }
-
-            if (_gain.Enabled && _gain.Value != _appliedGain)
-            {
-                ok &= CameraTune.SetGain(device.MonikerString, _gain.Value);
-                _appliedGain = _gain.Value;
-            }
-
-            if (!ok)
-            {
-                _status.Text = "Could not change this camera's exposure or gain.";
+            int exposure = _exposure.Value;
+            int gain = _gain.Value;
+            bool setExposure = _exposure.Enabled && exposure != _appliedExposure;
+            bool setGain = _gain.Enabled && gain != _appliedGain;
+            if (!setExposure && !setGain)
                 return;
-            }
+            _appliedExposure = exposure;
+            _appliedGain = gain;
 
-            CameraTune.Save(device.MonikerString, _exposure.Value, _gain.Value);
-            _status.Text = _exposure.Value < CameraTune.ShortestSteadyExposure
-                ? "Saved. Exposure shorter than 1/120 s shows the light flicker as bands. Use Gain to darken."
-                : "Saved exposure " + _exposure.Value + ", gain " + _gain.Value + ".";
+            tune.Post(delegate (CameraTune t)
+            {
+                bool ok = true;
+                if (setExposure)
+                    ok &= t.SetExposure(exposure);
+                if (setGain)
+                    ok &= t.SetGain(gain);
+                if (ok)
+                    CameraTune.Save(t.Moniker, exposure, gain);
+                OnUi(delegate
+                {
+                    if (tune != _tune)
+                        return;
+                    if (!ok)
+                        _status.Text = "Could not change this camera's exposure or gain.";
+                    else if (exposure < CameraTune.ShortestSteadyExposure)
+                        _status.Text = "Saved. Exposure shorter than 1/120 s shows the light flicker as bands. Use Gain to darken.";
+                    else
+                        _status.Text = "Saved exposure " + exposure + ", gain " + gain + ".";
+                });
+            });
         }
 
 
@@ -620,32 +747,49 @@ namespace SpruceBeetle.Create
         }
 
 
-        void SyncSlidersFromCamera()
+        void RequestLevels()
         {
-            FilterInfo device = _cameras.SelectedItem as FilterInfo;
-            if (device == null)
+            CameraTune tune = _tune;
+            if (tune == null)
             {
-                _exposure.Enabled = false;
-                _gain.Enabled = false;
-                _exposureLabel.Text = "Exposure";
-                _gainLabel.Text = "Gain";
+                DisableSliders();
                 return;
             }
 
+            tune.Post(delegate (CameraTune t)
+            {
+                CameraTune.Levels levels = t.Read();
+                OnUi(delegate
+                {
+                    if (tune == _tune)
+                        ShowLevels(levels);
+                });
+            });
+        }
+
+
+        void DisableSliders()
+        {
+            _exposure.Enabled = false;
+            _gain.Enabled = false;
+            _exposureLabel.Text = "Exposure";
+            _gainLabel.Text = "Gain";
+        }
+
+
+        void ShowLevels(CameraTune.Levels levels)
+        {
             _syncingSliders = true;
             try
             {
-                int min, max, value;
-                if (CameraTune.TryGetExposure(device.MonikerString, out min, out max, out value))
+                if (levels.HasExposure)
                 {
-                    _exposure.Minimum = min;
-                    _exposure.Maximum = max;
-                    if (value < min) value = min;
-                    if (value > max) value = max;
-                    _exposure.Value = value;
+                    _exposure.Minimum = levels.ExposureMin;
+                    _exposure.Maximum = levels.ExposureMax;
+                    _exposure.Value = levels.Exposure;
                     _exposure.Enabled = true;
-                    _appliedExposure = value;
-                    _exposureLabel.Text = ExposureText(value);
+                    _appliedExposure = levels.Exposure;
+                    _exposureLabel.Text = ExposureText(levels.Exposure);
                 }
                 else
                 {
@@ -653,16 +797,14 @@ namespace SpruceBeetle.Create
                     _exposureLabel.Text = "Exposure";
                 }
 
-                if (CameraTune.TryGetGain(device.MonikerString, out min, out max, out value))
+                if (levels.HasGain)
                 {
-                    _gain.Minimum = min;
-                    _gain.Maximum = max;
-                    if (value < min) value = min;
-                    if (value > max) value = max;
-                    _gain.Value = value;
+                    _gain.Minimum = levels.GainMin;
+                    _gain.Maximum = levels.GainMax;
+                    _gain.Value = levels.Gain;
                     _gain.Enabled = true;
-                    _appliedGain = value;
-                    _gainLabel.Text = "Gain " + value;
+                    _appliedGain = levels.Gain;
+                    _gainLabel.Text = "Gain " + levels.Gain;
                 }
                 else
                 {
@@ -677,44 +819,94 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Camera thread. Keep only the newest frame and post at most one hand-off to the window at a time.
         void OnNewFrame(object sender, NewFrameEventArgs e)
         {
             Bitmap copy = (Bitmap)e.Frame.Clone();
-            if (IsDisposed)
+            Bitmap dropped;
+            lock (_pendingLock)
+            {
+                dropped = _pending;
+                _pending = copy;
+            }
+
+            if (dropped != null)
+                dropped.Dispose();
+
+            if (System.Threading.Interlocked.Exchange(ref _framePosted, 1) == 1)
+                return;
+
+            if (IsDisposed || !IsHandleCreated)
+            {
+                System.Threading.Interlocked.Exchange(ref _framePosted, 0);
+                return;
+            }
+
+            try
+            {
+                BeginInvoke(new Action(TakePendingFrame));
+            }
+            catch (InvalidOperationException)
+            {
+                System.Threading.Interlocked.Exchange(ref _framePosted, 0);
+            }
+        }
+
+
+        void TakePendingFrame()
+        {
+            System.Threading.Interlocked.Exchange(ref _framePosted, 0);
+            Bitmap copy;
+            lock (_pendingLock)
+            {
+                copy = _pending;
+                _pending = null;
+            }
+
+            if (copy == null)
+                return;
+            if (IsDisposed || _camera == null)
             {
                 copy.Dispose();
                 return;
             }
 
-            BeginInvoke(new Action(delegate
+            _lastFrame = DateTime.Now;
+            _restartedStall = false;
+            if (_tuneOnNextFrame && _tune != null)
             {
-                _lastFrame = DateTime.Now;
-                _restartedStall = false;
-                if (_tuneOnNextFrame && _camera != null)
+                // About 1.5 s after the first frame, so auto can match the lights first.
+                if (_settleStart == DateTime.MinValue)
                 {
-                    _settleFrames++;
-                    // About one second at the C920 frame rate, so auto can match the lights first.
-                    if (_settleFrames >= 20)
-                    {
-                        _tuneOnNextFrame = false;
-                        FilterInfo device = _cameras.SelectedItem as FilterInfo;
-                        if (device != null)
-                        {
-                            _tuneNote = CameraTune.ApplyShopDefaults(device.MonikerString);
-                            SyncSlidersFromCamera();
-                            if (!string.IsNullOrEmpty(_tuneNote))
-                                _status.Text = device.Name + "  " + _tuneNote;
-                        }
-                    }
+                    _settleStart = DateTime.Now;
                 }
+                else if ((DateTime.Now - _settleStart).TotalSeconds >= 1.5)
+                {
+                    _tuneOnNextFrame = false;
+                    CameraTune tune = _tune;
+                    FilterInfo device = _cameras.SelectedItem as FilterInfo;
+                    string name = device != null ? device.Name : "Camera";
+                    tune.Post(delegate (CameraTune t)
+                    {
+                        string note = t.ApplyShopDefaults();
+                        CameraTune.Levels levels = t.Read();
+                        OnUi(delegate
+                        {
+                            if (tune != _tune)
+                                return;
+                            ShowLevels(levels);
+                            _status.Text = name + "  " + note;
+                        });
+                    });
+                }
+            }
 
-                Bitmap previous = _frame;
-                _frame = copy;
-                _frameVersion++;
-                if (previous != null)
-                    previous.Dispose();
-                _picture.Invalidate();
-            }));
+            Bitmap previous = _frame;
+            _frame = copy;
+            _frameVersion++;
+            if (previous != null)
+                previous.Dispose();
+            _picture.Invalidate();
         }
 
 
@@ -727,10 +919,7 @@ namespace SpruceBeetle.Create
                     return;
 
                 StopCamera();
-                _exposure.Enabled = false;
-                _gain.Enabled = false;
-                _exposureLabel.Text = "Exposure";
-                _gainLabel.Text = "Gain";
+                DisableSliders();
                 _holdCorners = false;
                 _pick = null;
                 Bitmap loaded;
@@ -1018,19 +1207,38 @@ namespace SpruceBeetle.Create
         }
 
 
-        void StopCamera()
+        // Waiting for a hung driver to let go never returns, so the wait happens off the window thread.
+        // The returned task finishes once the old stream has really stopped.
+        Task StopCamera()
         {
-            if (_camera == null)
-                return;
-
-            _camera.NewFrame -= OnNewFrame;
-            if (_camera.IsRunning)
+            _cameraRequest++;
+            _sliderDelay.Stop();
+            if (_tune != null)
             {
-                _camera.SignalToStop();
-                _camera.WaitForStop();
+                _tune.Dispose();
+                _tune = null;
             }
 
+            VideoCaptureDevice camera = _camera;
             _camera = null;
+            _tuneOnNextFrame = false;
+            if (camera == null)
+                return _stopping;
+
+            camera.NewFrame -= OnNewFrame;
+            camera.PlayingFinished -= OnPlayingFinished;
+            _stopping = Task.Run(delegate
+            {
+                try
+                {
+                    camera.SignalToStop();
+                    camera.WaitForStop();
+                }
+                catch (Exception)
+                {
+                }
+            });
+            return _stopping;
         }
 
 
@@ -1039,6 +1247,13 @@ namespace SpruceBeetle.Create
             _timer.Stop();
             _sliderDelay.Stop();
             StopCamera();
+            lock (_pendingLock)
+            {
+                if (_pending != null)
+                    _pending.Dispose();
+                _pending = null;
+            }
+
             if (_frame != null)
                 _frame.Dispose();
             base.OnFormClosed(e);

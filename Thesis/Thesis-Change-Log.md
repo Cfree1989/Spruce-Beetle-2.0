@@ -50,6 +50,19 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-15 — fix: Measure camera work moved off Rhino's thread; newest frame only; 1080p cap
+
+- **Motivation:** User: black feed, then Measure froze, would not close, and other programs became unusable. Investigation (no code changed at that point) found: the C920 on a Terminus FE1.1 USB 2.0 hub (`1A40:0101`) with USB power-drain / re-enumerate events on Dec 9 and a full drop-off today; Windows Camera (12:29) and Device Manager (12:40) logged as hung once the driver stuck; Measure's window runs on Rhino's thread and called the driver there (`WaitForStop` with no timeout, a new `CreateFilter` per slider move / read); every frame was cloned and queued with `BeginInvoke`, so a blocked thread let full-size bitmaps pile up in unmanaged memory.
+- **Files:** `Create/CameraTune.cs` (rewritten), `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:**
+  - Frames: clone + `BeginInvoke` per frame → one pending slot holding the newest frame, older ones disposed, at most one hand-off queued.
+  - Driver calls: static helpers opening a fresh filter per call on Rhino's thread → `CameraTune` session object with one background thread and one filter handle for the session; reads/writes posted as jobs, results marshalled back. Saved settings, settle-and-lock (now 1.5 s after the first frame), sliders and the post-property-page read all go through it.
+  - Stop: `SignalToStop` + `WaitForStop` on the window thread → done on a background task; closing the window no longer waits. Opening a camera waits up to 3 s for the old one to stop, else tells the user to replug. Device construction and capability listing also run off the window thread.
+  - Disconnect: AForge `PlayingFinished` with `DeviceLost` now closes the camera and tells the user, instead of a black preview.
+  - Resolution: largest pixel count → largest size with ≥ 15 fps, capped at 1920 × 1080; status shows size and fps.
+- **Result / observation:** Full rebuild clean (no new warnings), copied to `bin` and `Compiled`. Not yet run live. User also chose to buy a USB 2.0 extension and connect directly to the PC.
+- **Follow-ups:** Live check: open/close Measure repeatedly, move sliders while streaming, pull the USB cable while streaming (expect the disconnect message, Rhino stays responsive). Confirm the status shows 1920 × 1080 at 30 fps and re-check measuring accuracy at that size.
+
 ### 2026-12-15 — fix: Stall restart tries once, then closes the camera (C920 dropped off USB)
 
 - **Motivation:** After the stall-restart build, user: "nothing that uses it will load now." Windows Camera app: `0xA00F4271 <MediaCaptureFailedEvent> (0x8007001F)` (device not functioning). Measure black, status showed the restart message.
