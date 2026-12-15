@@ -50,6 +50,32 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-15 — fix: Stall restart tries once, then closes the camera (C920 dropped off USB)
+
+- **Motivation:** After the stall-restart build, user: "nothing that uses it will load now." Windows Camera app: `0xA00F4271 <MediaCaptureFailedEvent> (0x8007001F)` (device not functioning). Measure black, status showed the restart message.
+- **Diagnosis:** `Get-PnpDevice` listed the C920 camera, media and microphone interfaces with Status **Unknown**: the camera had dropped off USB. Writes were only exposure, gain, 60 Hz and backlight (all reset by a replug). Contributing load: repeated driver writes from slider moves and external probe tools opening a second filter instance while the stream ran, then the 4 s watchdog reopening a missing device every 4 s.
+- **Files:** `Create/Measure_GH.cs`
+- **Before → after:** Watchdog restarted every 4 s with no limit → restarts once; if still no frames, it stops the camera and tells the user to unplug for 10 s and pick it again. Selecting the camera clears the flag.
+- **Result / observation:** Compiles. User told to close Camera app and Measure, unplug C920 10 s, replug (preferably direct to PC), confirm in Camera app first.
+- **Follow-ups:** Avoid probe tools against the live camera while Measure streams. If drop-offs repeat, check USB port/hub power and cable.
+
+### 2026-12-15 — fix: Measure restarts the camera when frames stop
+
+- **Motivation:** User: "any reason the camera is totally black?" Measure preview black, readout "no board", status still `Saved exposure -5, gain 204.`
+- **Diagnosis:** Probe showed the C920 at Manual −5, gain 204 (would be a bright, blown frame, not black). Status had not been overwritten by any Detect pass, so no frames were arriving at all. Likely the C920 stream stalled after slider driver writes, or another app holding the camera (Microsoft Teams was running).
+- **Files:** `Create/Measure_GH.cs`
+- **Before → after:** A stalled stream left the window black with no message → each new frame stamps a time. If 4 s pass with the camera open and no frame, the window restarts the stream (re-applying the saved exposure/gain) and says so in the status line.
+- **Result / observation:** Compiles. Live check pending.
+- **Follow-ups:** If restarts repeat, check Teams/other camera apps and USB. Saved pair −5 / 204 is far brighter than the −7 / low-gain look; expect a blown mat until Gain comes down.
+
+### 2026-12-15 — fix: Measure Gain slider ran off the window edge
+
+- **Motivation:** User screenshot: Gain slider extended past the right edge of the Measure window.
+- **Files:** `Create/Measure_GH.cs`
+- **Before → after:** Gain TrackBar was anchored Left|Right while the bottom bar still had its pre-dock width, so the right margin came out negative → anchor removed; on every bar resize, Exposure fills the left half and Gain fills the right half, 8 px from the edge.
+- **Result / observation:** Builds to `bin` and `Compiled`. Same screenshot: Exposure −8 `(bands)` and Gain 78 left the mat blown out; Detect outlined only 3.33 × 7.59 in of the board.
+- **Follow-ups:** Confirm layout after reload and at a resized window.
+
 ### 2026-12-15 — fix: Measure exposure sliders debounce, save per camera, avoid flicker bands
 
 - **Motivation:** First live use of the sliders: Exposure slider stuttered, horizontal bands covered the mat, gain read **255**, and the user asked whether settings save. Detect on that frame read 3.43 × 10.28 in (outline covered only part of the board); status showed `Top face, camera 34.4 in up` against the user's ~33 in tape.

@@ -258,6 +258,8 @@ namespace SpruceBeetle.Create
         string _tuneNote;
         bool _syncingSliders;
         readonly Timer _sliderDelay;
+        DateTime _lastFrame;
+        bool _restartedStall;
         int _appliedExposure = int.MinValue;
         int _appliedGain = int.MinValue;
 
@@ -375,7 +377,6 @@ namespace SpruceBeetle.Create
             _gain.TickStyle = TickStyle.None;
             _gain.Enabled = false;
             _gain.Scroll += OnGainScroll;
-            _gain.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             _numbers = new Label();
             _numbers.Left = 8;
@@ -409,6 +410,18 @@ namespace SpruceBeetle.Create
             Controls.Add(_picture);
             Controls.Add(bar);
 
+            // Anchors are measured before the bar has its docked width, so place the sliders from
+            // the bar's real width each time it changes: Exposure fills the left half, Gain the right.
+            bar.Resize += delegate
+            {
+                int half = bar.ClientSize.Width / 2;
+                _exposure.Width = Math.Max(120, half - _exposure.Left - 8);
+                brighter.Left = _exposure.Right - brighter.Width;
+                _gainLabel.Left = half + 8;
+                _gain.Left = _gainLabel.Right;
+                _gain.Width = Math.Max(120, bar.ClientSize.Width - _gain.Left - 8);
+            };
+
             _sliderDelay = new Timer();
             _sliderDelay.Interval = 200;
             _sliderDelay.Tick += delegate { ApplySliders(); };
@@ -417,8 +430,33 @@ namespace SpruceBeetle.Create
 
             _timer = new Timer();
             _timer.Interval = 250;
-            _timer.Tick += delegate { MeasureFrame(); };
+            _timer.Tick += delegate
+            {
+                RestartStalledCamera();
+                MeasureFrame();
+            };
             _timer.Start();
+        }
+
+
+        // The C920 can stop sending frames after a driver write or when another app grabs it.
+        // The preview then goes black with no error, so restart the stream after a few silent seconds.
+        // One restart only. Reopening a camera that has dropped off USB every few seconds keeps it wedged.
+        void RestartStalledCamera()
+        {
+            if (_camera == null || (DateTime.Now - _lastFrame).TotalSeconds < 4)
+                return;
+
+            if (_restartedStall)
+            {
+                StopCamera();
+                _status.Text = "Still no picture after a restart, so the camera was closed. Unplug it for 10 s, plug it back in, then pick it in the list.";
+                return;
+            }
+
+            OnCameraChanged(null, EventArgs.Empty);
+            _restartedStall = true;
+            _status.Text = "No picture from the camera for 4 s, so it was restarted once.";
         }
 
 
@@ -487,6 +525,8 @@ namespace SpruceBeetle.Create
 
             _settleFrames = 0;
             _tuneNote = null;
+            _lastFrame = DateTime.Now;
+            _restartedStall = false;
             string savedNote;
             _tuneOnNextFrame = !CameraTune.ApplySaved(device.MonikerString, out savedNote);
             if (_tuneOnNextFrame)
@@ -648,6 +688,8 @@ namespace SpruceBeetle.Create
 
             BeginInvoke(new Action(delegate
             {
+                _lastFrame = DateTime.Now;
+                _restartedStall = false;
                 if (_tuneOnNextFrame && _camera != null)
                 {
                     _settleFrames++;
