@@ -40,6 +40,123 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Exposure range and current value for the Measure sliders. False when the camera has no
+        // manual exposure (still photo, or a device that only runs auto).
+        public static bool TryGetExposure(string moniker, out int min, out int max, out int value)
+        {
+            min = 0;
+            max = 0;
+            value = 0;
+            if (string.IsNullOrEmpty(moniker))
+                return false;
+
+            try
+            {
+                VideoCaptureDevice camera = new VideoCaptureDevice(moniker);
+                int step, def;
+                CameraControlFlags caps, flags;
+                if (!camera.GetCameraPropertyRange(CameraControlProperty.Exposure, out min, out max, out step, out def, out caps)
+                    || (caps & CameraControlFlags.Manual) == 0)
+                    return false;
+                camera.GetCameraProperty(CameraControlProperty.Exposure, out value, out flags);
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+
+        public static bool SetExposure(string moniker, int value)
+        {
+            if (string.IsNullOrEmpty(moniker))
+                return false;
+
+            try
+            {
+                VideoCaptureDevice camera = new VideoCaptureDevice(moniker);
+                int min, max, step, def;
+                CameraControlFlags caps;
+                if (!camera.GetCameraPropertyRange(CameraControlProperty.Exposure, out min, out max, out step, out def, out caps)
+                    || (caps & CameraControlFlags.Manual) == 0)
+                    return false;
+                if (value < min) value = min;
+                if (value > max) value = max;
+                return camera.SetCameraProperty(CameraControlProperty.Exposure, value, CameraControlFlags.Manual);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+
+        public static bool TryGetGain(string moniker, out int min, out int max, out int value)
+        {
+            min = 0;
+            max = 0;
+            value = 0;
+            if (string.IsNullOrEmpty(moniker))
+                return false;
+
+            object filter = null;
+            try
+            {
+                filter = FilterInfo.CreateFilter(moniker);
+                IAMVideoProcAmp amp = filter as IAMVideoProcAmp;
+                if (amp == null)
+                    return false;
+                int step, def, caps, flags;
+                if (amp.GetRange(VideoProcAmpGain, out min, out max, out step, out def, out caps) < 0)
+                    return false;
+                if (amp.Get(VideoProcAmpGain, out value, out flags) < 0)
+                    return false;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            finally
+            {
+                if (filter != null)
+                    Marshal.ReleaseComObject(filter);
+            }
+        }
+
+
+        public static bool SetGain(string moniker, int value)
+        {
+            if (string.IsNullOrEmpty(moniker))
+                return false;
+
+            object filter = null;
+            try
+            {
+                filter = FilterInfo.CreateFilter(moniker);
+                IAMVideoProcAmp amp = filter as IAMVideoProcAmp;
+                if (amp == null)
+                    return false;
+                int min, max, step, def, caps;
+                if (amp.GetRange(VideoProcAmpGain, out min, out max, out step, out def, out caps) < 0)
+                    return false;
+                if (value < min) value = min;
+                if (value > max) value = max;
+                return amp.Set(VideoProcAmpGain, value, FlagManual) >= 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            finally
+            {
+                if (filter != null)
+                    Marshal.ReleaseComObject(filter);
+            }
+        }
+
+
         // Let auto exposure settle on the lit mat, then freeze that shutter so later light
         // changes do not pump brightness. Forcing the camera default overexposed this C920.
         public static string ApplyShopDefaults(string moniker)

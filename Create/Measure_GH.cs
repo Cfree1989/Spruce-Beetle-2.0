@@ -234,6 +234,10 @@ namespace SpruceBeetle.Create
         readonly ComboBox _cameras;
         readonly Label _numbers;
         readonly Label _status;
+        readonly Label _exposureLabel;
+        readonly Label _gainLabel;
+        readonly TrackBar _exposure;
+        readonly TrackBar _gain;
         readonly Timer _timer;
         VideoCaptureDevice _camera;
         Bitmap _frame;
@@ -252,6 +256,7 @@ namespace SpruceBeetle.Create
         bool _tuneOnNextFrame;
         int _settleFrames;
         string _tuneNote;
+        bool _syncingSliders;
 
 
         public MeasureWindow(Measure_GH component)
@@ -259,7 +264,7 @@ namespace SpruceBeetle.Create
             _component = component;
             Text = "Measure";
             Width = 960;
-            Height = 720;
+            Height = 780;
             StartPosition = FormStartPosition.CenterScreen;
 
             _picture = new PictureBox();
@@ -273,7 +278,7 @@ namespace SpruceBeetle.Create
 
             Panel bar = new Panel();
             bar.Dock = DockStyle.Bottom;
-            bar.Height = 116;
+            bar.Height = 168;
 
             _cameras = new ComboBox();
             _cameras.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -319,19 +324,69 @@ namespace SpruceBeetle.Create
             cameraSettings.Width = 80;
             cameraSettings.Click += OnCameraSettings;
 
+            // C920 exposure: more negative = darker. TrackBar min is left, so left = Darker.
+            _exposureLabel = new Label();
+            _exposureLabel.Left = 8;
+            _exposureLabel.Top = 40;
+            _exposureLabel.Width = 120;
+            _exposureLabel.Height = 22;
+            _exposureLabel.Text = "Exposure";
+            _exposureLabel.TextAlign = ContentAlignment.MiddleLeft;
+
+            _exposure = new TrackBar();
+            _exposure.Left = 128;
+            _exposure.Top = 34;
+            _exposure.Width = 420;
+            _exposure.Height = 30;
+            _exposure.TickStyle = TickStyle.None;
+            _exposure.Enabled = false;
+            _exposure.Scroll += OnExposureScroll;
+
+            Label darker = new Label();
+            darker.Left = 128;
+            darker.Top = 62;
+            darker.Width = 48;
+            darker.Height = 18;
+            darker.Text = "Darker";
+
+            Label brighter = new Label();
+            brighter.Left = 500;
+            brighter.Top = 62;
+            brighter.Width = 56;
+            brighter.Height = 18;
+            brighter.Text = "Brighter";
+
+            _gainLabel = new Label();
+            _gainLabel.Left = 580;
+            _gainLabel.Top = 40;
+            _gainLabel.Width = 80;
+            _gainLabel.Height = 22;
+            _gainLabel.Text = "Gain";
+            _gainLabel.TextAlign = ContentAlignment.MiddleLeft;
+
+            _gain = new TrackBar();
+            _gain.Left = 660;
+            _gain.Top = 34;
+            _gain.Width = 260;
+            _gain.Height = 30;
+            _gain.TickStyle = TickStyle.None;
+            _gain.Enabled = false;
+            _gain.Scroll += OnGainScroll;
+            _gain.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
             _numbers = new Label();
             _numbers.Left = 8;
-            _numbers.Top = 40;
+            _numbers.Top = 88;
             _numbers.Width = 760;
             _numbers.Height = 22;
             _numbers.Font = new Font(Font.FontFamily, 11f, FontStyle.Bold);
 
             _status = new Label();
             _status.Left = 8;
-            _status.Top = 64;
+            _status.Top = 112;
             _status.AutoSize = false;
             _status.Width = ClientSize.Width - 16;
-            _status.Height = 44;
+            _status.Height = 48;
             _status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             bar.Controls.Add(_cameras);
@@ -339,6 +394,12 @@ namespace SpruceBeetle.Create
             bar.Controls.Add(reset);
             bar.Controls.Add(accept);
             bar.Controls.Add(cameraSettings);
+            bar.Controls.Add(_exposureLabel);
+            bar.Controls.Add(_exposure);
+            bar.Controls.Add(darker);
+            bar.Controls.Add(brighter);
+            bar.Controls.Add(_gainLabel);
+            bar.Controls.Add(_gain);
             bar.Controls.Add(_numbers);
             bar.Controls.Add(_status);
 
@@ -421,6 +482,7 @@ namespace SpruceBeetle.Create
             _settleFrames = 0;
             _tuneNote = null;
             CameraTune.AllowAuto(device.MonikerString);
+            SyncSlidersFromCamera();
             _camera.NewFrame += OnNewFrame;
             _camera.Start();
             _status.Text = (_status.Text + " Settling exposure...").Trim();
@@ -438,10 +500,98 @@ namespace SpruceBeetle.Create
             try
             {
                 _camera.DisplayPropertyPage(Handle);
+                SyncSlidersFromCamera();
             }
             catch (Exception ex)
             {
                 _status.Text = "This camera has no settings page. " + ex.Message;
+            }
+        }
+
+
+        void OnExposureScroll(object sender, EventArgs e)
+        {
+            if (_syncingSliders)
+                return;
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (device == null)
+                return;
+
+            _tuneOnNextFrame = false;
+            if (CameraTune.SetExposure(device.MonikerString, _exposure.Value))
+                _exposureLabel.Text = "Exposure " + _exposure.Value;
+            else
+                _status.Text = "Could not set exposure on this camera.";
+        }
+
+
+        void OnGainScroll(object sender, EventArgs e)
+        {
+            if (_syncingSliders)
+                return;
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (device == null)
+                return;
+
+            _tuneOnNextFrame = false;
+            if (CameraTune.SetGain(device.MonikerString, _gain.Value))
+                _gainLabel.Text = "Gain " + _gain.Value;
+            else
+                _status.Text = "Could not set gain on this camera.";
+        }
+
+
+        void SyncSlidersFromCamera()
+        {
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (device == null)
+            {
+                _exposure.Enabled = false;
+                _gain.Enabled = false;
+                _exposureLabel.Text = "Exposure";
+                _gainLabel.Text = "Gain";
+                return;
+            }
+
+            _syncingSliders = true;
+            try
+            {
+                int min, max, value;
+                if (CameraTune.TryGetExposure(device.MonikerString, out min, out max, out value))
+                {
+                    _exposure.Minimum = min;
+                    _exposure.Maximum = max;
+                    if (value < min) value = min;
+                    if (value > max) value = max;
+                    _exposure.Value = value;
+                    _exposure.Enabled = true;
+                    _exposureLabel.Text = "Exposure " + value;
+                }
+                else
+                {
+                    _exposure.Enabled = false;
+                    _exposureLabel.Text = "Exposure";
+                }
+
+                if (CameraTune.TryGetGain(device.MonikerString, out min, out max, out value))
+                {
+                    _gain.Minimum = min;
+                    _gain.Maximum = max;
+                    if (value < min) value = min;
+                    if (value > max) value = max;
+                    _gain.Value = value;
+                    _gain.Enabled = true;
+                    _gainLabel.Text = "Gain " + value;
+                }
+                else
+                {
+                    _gain.Enabled = false;
+                    _gainLabel.Text = "Gain";
+                }
+            }
+            finally
+            {
+                _syncingSliders = false;
             }
         }
 
@@ -468,6 +618,7 @@ namespace SpruceBeetle.Create
                         if (device != null)
                         {
                             _tuneNote = CameraTune.ApplyShopDefaults(device.MonikerString);
+                            SyncSlidersFromCamera();
                             if (!string.IsNullOrEmpty(_tuneNote))
                                 _status.Text = device.Name + "  " + _tuneNote;
                         }
@@ -493,6 +644,10 @@ namespace SpruceBeetle.Create
                     return;
 
                 StopCamera();
+                _exposure.Enabled = false;
+                _gain.Enabled = false;
+                _exposureLabel.Text = "Exposure";
+                _gainLabel.Text = "Gain";
                 _holdCorners = false;
                 _pick = null;
                 Bitmap loaded;

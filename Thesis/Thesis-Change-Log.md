@@ -50,6 +50,14 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-15 — feature: Measure window Exposure and Gain sliders
+
+- **Motivation:** With shop lights on the white mat the locked C920 look was too bright (board washed; Detect only covered part of the length). User asked how to adjust brightness themselves and whether settings could live in the Measure window instead of an external DirectShow probe.
+- **Files:** `Create/CameraTune.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Exposure only via settle-and-lock or the driver’s **Camera** page → Measure bar has **Exposure** (Darker ← → Brighter) and **Gain** sliders. `CameraTune` adds Get/Set for exposure and gain. Scroll cancels settle and writes Manual. Sliders sync after camera start, after lock, and after the driver page closes.
+- **Result / observation:** Live C920 was blown out under work lights at Manual −7. Code ready to build; reload needed so the bar appears (prior Measure UI still lacked the Camera button).
+- **Follow-ups:** Close Rhino, rebuild/reload, drag Exposure left until wood and markers hold contrast, then Detect. Prefer Gain near 0 once Exposure is in range.
+
 ### 2026-12-14 — fix: Measure scales board size from mat plane to board top
 
 - **Motivation:** Markers are printed on the 20 × 30 in mat, all 2.00 in. The board sits on the mat, so the top face is 1.5 in closer to the camera. Latest live reading with 4 markers: **3.64 × 16.30 in** for a board taped at **14.875 in** long. Outline looked correct.
