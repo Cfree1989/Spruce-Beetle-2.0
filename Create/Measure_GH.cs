@@ -265,7 +265,9 @@ namespace SpruceBeetle.Create
         CameraTune _tune;
         // Bumped by every open and stop, so a camera that finishes opening after the user moved on is dropped.
         int _cameraRequest;
-        Task _stopping = Task.FromResult(0);
+        // Shared by every Measure window, so a reopened window waits for the last one's camera to let go.
+        static Task _stopping = Task.FromResult(0);
+        readonly System.Collections.Generic.List<Action> _beforeHandle = new System.Collections.Generic.List<Action>();
         // The newest camera frame not yet shown. Older ones are dropped, so a busy window thread cannot
         // pile up full-size copies in memory.
         readonly object _pendingLock = new object();
@@ -643,10 +645,21 @@ namespace SpruceBeetle.Create
         }
 
 
+        // The camera is opened from the constructor, so background work can finish before the window has a
+        // handle. Hold those calls until it does instead of dropping them.
         void OnUi(Action action)
         {
-            if (IsDisposed || !IsHandleCreated)
-                return;
+            lock (_beforeHandle)
+            {
+                if (IsDisposed)
+                    return;
+                if (!IsHandleCreated)
+                {
+                    _beforeHandle.Add(action);
+                    return;
+                }
+            }
+
             try
             {
                 BeginInvoke(action);
@@ -655,6 +668,21 @@ namespace SpruceBeetle.Create
             {
                 // The window closed.
             }
+        }
+
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Action[] waiting;
+            lock (_beforeHandle)
+            {
+                waiting = _beforeHandle.ToArray();
+                _beforeHandle.Clear();
+            }
+
+            foreach (Action action in waiting)
+                BeginInvoke(action);
         }
 
 

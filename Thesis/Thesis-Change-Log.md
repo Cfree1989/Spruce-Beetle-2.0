@@ -50,6 +50,16 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-15 — fix: Reopened Measure stuck at "Opening…"; camera reset to defaults
+
+- **Motivation:** After the off-thread build, user closed Measure and reopened it: black preview. User also asked to set every camera setting back to default.
+- **Diagnosis:** Status read `Opening HD Pro Webcam C920...`; Windows listed the C920 as OK. The camera is opened from the window constructor, before the window has a handle. The background open finished and posted `StartCamera` through `OnUi`, which dropped calls when `IsHandleCreated` was false. First open worked because AForge's capability listing took long enough; AForge caches that list per camera, so the reopen finished early and the start was lost. Separately, the stop task was per window, so a new window did not wait for the closed window's camera to let go.
+- **Files:** `Create/Measure_GH.cs`
+- **Before → after:** Calls posted before the handle existed were dropped → they are held and run from `OnHandleCreated`. The stop task is shared by all Measure windows, so a reopen waits (up to 3 s) for the previous camera.
+- **Camera reset (outside the repo):** External tool set every VideoProcAmp and CameraControl property to its driver default, auto where supported: brightness/contrast/saturation/sharpness 128, white balance auto, backlight 0, gain 0, power line 2 (60 Hz), zoom 100, exposure auto, focus auto. Deleted `%APPDATA%\SpruceBeetle\measure-camera.txt`.
+- **Result / observation:** Compiles. Rhino was open, so `bin` keeps the previous build until restart; `Compiled` has the fix. Without a saved pair, Measure still runs settle-and-lock on open (locks exposure, holds −7 if auto went shorter, 60 Hz).
+- **Follow-ups:** Restart Rhino and reopen Measure twice in a row to confirm the camera starts both times.
+
 ### 2026-12-15 — fix: Measure camera work moved off Rhino's thread; newest frame only; 1080p cap
 
 - **Motivation:** User: black feed, then Measure froze, would not close, and other programs became unusable. Investigation (no code changed at that point) found: the C920 on a Terminus FE1.1 USB 2.0 hub (`1A40:0101`) with USB power-drain / re-enumerate events on Dec 9 and a full drop-off today; Windows Camera (12:29) and Device Manager (12:40) logged as hung once the driver stuck; Measure's window runs on Rhino's thread and called the driver there (`WaitForStop` with no timeout, a new `CreateFilter` per slider move / read); every frame was cloned and queued with `BeginInvoke`, so a blocked thread let full-size bitmaps pile up in unmanaged memory.
