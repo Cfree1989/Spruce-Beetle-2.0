@@ -19,6 +19,10 @@ namespace SpruceBeetle.Create
         // Set when printed markers were found. Each is a 3x3 image-to-inch mapping on the board's plane.
         public double[][] Mappings;
         public int MarkerCount;
+        // How many of the board's four edges were fitted on the full photo (the rest come from the rough mask).
+        public int FittedEdges;
+        // Sides moved onto the board's widest extent on the full photo.
+        public int SharpenedSides;
         // Board top is closer to the camera than the mat. PlanSize multiplies by this so the reading
         // is the top face, not the larger projection on the marker plane. 1 means no correction.
         public double HeightScale = 1;
@@ -41,6 +45,14 @@ namespace SpruceBeetle.Create
 
         public static BoardMeasure FromBitmap(Bitmap source, double squareInches, PointF? pick, double thickness)
         {
+            return FromBitmap(source, squareInches, pick, thickness, null);
+        }
+
+
+        // intrinsics (fx, fy, cx, cy) describe a frame that was already undistorted with a calibrated lens model.
+        public static BoardMeasure FromBitmap(Bitmap source, double squareInches, PointF? pick, double thickness,
+            double[] intrinsics)
+        {
             BoardMeasure result = new BoardMeasure();
             result.Corners = new PointF[4];
             if (source == null)
@@ -53,8 +65,9 @@ namespace SpruceBeetle.Create
             PointF[][] quads;
             int[] markerIds;
             double markerFit;
+            bool onMat;
             string markerError;
-            bool markers = MarkerScale.Find(source, out mappings, out quads, out markerIds, out markerFit, out markerError);
+            bool markers = MarkerScale.Find(source, out mappings, out quads, out markerIds, out markerFit, out onMat, out markerError);
 
             if (!markers && squareInches <= 0)
             {
@@ -294,18 +307,31 @@ namespace SpruceBeetle.Create
                     // strongest wood-to-paper step (the real edge) over the weak fade at the shadow tip.
                     int fitted;
                     double search = Math.Max(8.0, (mat ? 12.0 : 4.0) * toFull);
+                    PointF[] rough = box;
                     box = MarkerScale.FitEdges(source, box, search, out fitted, mat);
+                    if (fitted > 0 && !Tightens(rough, box))
+                    {
+                        box = rough;
+                        fitted = 0;
+                    }
+
+                    int sharpened;
+                    box = MarkerScale.RefineEnvelope(source, box, Math.Max(6.0, 1.5 * toFull + 3), out sharpened);
+                    result.SharpenedSides = sharpened;
 
                     result.Mappings = mappings;
                     result.MarkerCount = quads.Length;
+                    result.FittedEdges = fitted;
                     result.Corners = box;
-                    result.CameraHeight = MarkerScale.CameraHeightInches(source, markerIds, quads);
+                    result.CameraHeight = MarkerScale.CameraHeightInches(source, markerIds, quads, intrinsics);
                     if (thickness > 0 && result.CameraHeight > thickness + 1)
                         result.HeightScale = (result.CameraHeight - thickness) / result.CameraHeight;
                     result.PlanSize(box, out result.PlanWidth, out result.PlanHeight);
                     result.Ok = true;
                     result.InchesPerPixel = 0;
-                    string markerText = quads.Length == 1
+                    string markerText = onMat
+                        ? quads.Length + " markers on the mat layout, off by " + markerFit.ToString("0.000") + " in. "
+                        : quads.Length == 1
                         ? "1 marker. "
                         : mappings.Length == 1
                             ? quads.Length + " markers, off square by " + markerFit.ToString("0.000") + " in. "
@@ -316,7 +342,9 @@ namespace SpruceBeetle.Create
                     result.Message = markerText
                         + Math.Min(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in by "
                         + Math.Max(result.PlanWidth, result.PlanHeight).ToString("0.00") + " in. "
-                        + (fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.")
+                        + (result.SharpenedSides > 0
+                            ? result.SharpenedSides + " of 4 sides sharpened at full resolution."
+                            : fitted == 4 ? "All 4 edges fitted." : fitted + " of 4 edges fitted, the rest are rough.")
                         + heightText
                         + note;
                     return result;
@@ -414,6 +442,33 @@ namespace SpruceBeetle.Create
             double dx = a.X - b.X;
             double dy = a.Y - b.Y;
             return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+
+        // The rough box already encloses every board pixel, so a good edge fit can only pull sides in (off a
+        // soft shadow) and keeps a rectangle. On an angled end or a bark edge the fit can lock onto the wrong
+        // step: one side jumps out or the corners skew. Then the rough box is the better answer.
+        static bool Tightens(PointF[] rough, PointF[] fitted)
+        {
+            const double Grow = 1.005;
+            const double MaxSkewDegrees = 2.0;
+            for (int i = 0; i < 4; i++)
+            {
+                double roughSide = Distance(rough[i], rough[(i + 1) % 4]);
+                double fittedSide = Distance(fitted[i], fitted[(i + 1) % 4]);
+                if (fittedSide > roughSide * Grow + 2)
+                    return false;
+
+                PointF a = fitted[(i + 3) % 4];
+                PointF b = fitted[i];
+                PointF c = fitted[(i + 1) % 4];
+                double ux = a.X - b.X, uy = a.Y - b.Y, vx = c.X - b.X, vy = c.Y - b.Y;
+                double cos = (ux * vx + uy * vy) / Math.Max(1e-9, Math.Sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)));
+                if (Math.Abs(Math.Acos(Math.Max(-1, Math.Min(1, cos))) * 180 / Math.PI - 90) > MaxSkewDegrees)
+                    return false;
+            }
+
+            return true;
         }
 
 

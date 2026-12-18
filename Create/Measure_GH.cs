@@ -18,6 +18,7 @@ namespace SpruceBeetle.Create
         Offcut _accepted;
         double _square = 16;
         double _thickness = 1.5;
+        double _inputThickness = double.NaN;
         double _next = 1;
         string _readout = "Open the camera, butt a board into the corner, then Accept.";
 
@@ -104,7 +105,12 @@ namespace SpruceBeetle.Create
             DA.GetData(2, ref next);
 
             _square = square;
-            _thickness = thickness;
+            // The window's Thickness field can override the input per board. A new input value takes over again.
+            if (thickness != _inputThickness)
+            {
+                _inputThickness = thickness;
+                _thickness = thickness;
+            }
             _next = next;
 
             if (_window != null && !_window.IsDisposed)
@@ -164,6 +170,13 @@ namespace SpruceBeetle.Create
         public void SetReadout(string text)
         {
             _readout = text;
+        }
+
+
+        public void SetThickness(double thickness)
+        {
+            if (thickness > 0)
+                _thickness = thickness;
         }
 
 
@@ -236,9 +249,9 @@ namespace SpruceBeetle.Create
         readonly Label _numbers;
         readonly Label _status;
         readonly Label _exposureLabel;
-        readonly Label _gainLabel;
+        readonly Label _brightnessLabel;
         readonly TrackBar _exposure;
-        readonly TrackBar _gain;
+        readonly TrackBar _brightness;
         readonly Timer _timer;
         VideoCaptureDevice _camera;
         Bitmap _frame;
@@ -254,14 +267,61 @@ namespace SpruceBeetle.Create
         bool _busy;
         // A click on the board, in photo pixels. Kept for later webcam frames until Detect or a new picture.
         PointF? _pick;
-        bool _tuneOnNextFrame;
-        DateTime _settleStart;
+        // Measure's own exposure search, stepped from camera frames: 0 off, 1 white balance and focus settling,
+        // 2 metering the mat and stepping exposure and gain. Moving a slider stops it; Auto starts it again.
+        int _autoPhase;
+        DateTime _autoWait;
+        int _autoExposure;
+        int _autoGain;
+        int _autoSteps;
+        bool _autoPosted;
+        string _autoColorNote;
+        const int AutoMaxSteps = 16;
+        bool _manual;
+        bool _locked;
+        Button _lockButton;
+        // Lens model for the open camera; frames are straightened with it on the camera thread. In lens mode
+        // raw frames go to the calibrator instead of the board measurement.
+        volatile LensModel _lens;
+        bool _lensMode;
+        LensModel.Calibrator _calibrator;
+        Button _lensButton;
+        bool _pendingStraight;
+        bool _frameStraight;
+        NumericUpDown _thicknessBox;
+        bool _syncingThickness;
+        string _cameraNote = "";
+        string _measureMessage = "";
+        bool _steadyRunning;
+        bool _steadyPending;
+        bool _steadyPosted;
+        readonly System.Collections.Generic.List<int[]> _steadyCandidates = new System.Collections.Generic.List<int[]>();
+        int _steadyIndex;
+        // One entry per reading: short side, long side, fitted edges; null when the board was missed.
+        readonly System.Collections.Generic.List<double[]> _steadySamples = new System.Collections.Generic.List<double[]>();
+        double _steadyClipped;
+        DateTime _steadyWait;
+        DateTime _steadyCooldown;
+        double _steadyBestScore;
+        double _steadyBestSpread;
+        double _steadyAchieved;
+        int[] _steadyBest;
+        string _steadyWhy = "";
+        const int SteadySamples = 8;
+        const double JumpyInches = 0.05;
+        // Recent live sizes (short, long) for the current board. The readout and Accept use their median,
+        // so one noisy frame does not move the number.
+        readonly System.Collections.Generic.List<double[]> _recent = new System.Collections.Generic.List<double[]>();
+        int _recentVersion = -1;
+        const int RecentCount = 10;
+        // A reading this far from the median is a different board, so the history restarts.
+        const double NewBoardInches = 0.75;
         bool _syncingSliders;
         readonly Timer _sliderDelay;
         DateTime _lastFrame;
         bool _restartedStall;
         int _appliedExposure = int.MinValue;
-        int _appliedGain = int.MinValue;
+        int _appliedBrightness = int.MinValue;
         CameraTune _tune;
         // Bumped by every open and stop, so a camera that finishes opening after the user moved on is dropped.
         int _cameraRequest;
@@ -334,6 +394,13 @@ namespace SpruceBeetle.Create
             accept.Click += OnAccept;
 
             Button cameraSettings = new Button();
+            Button auto = new Button();
+            auto.Text = "Auto";
+            auto.Left = 698;
+            auto.Top = 7;
+            auto.Width = 60;
+            auto.Click += delegate { StartAuto(); };
+
             cameraSettings.Text = "Camera";
             cameraSettings.Left = 610;
             cameraSettings.Top = 7;
@@ -372,25 +439,66 @@ namespace SpruceBeetle.Create
             brighter.Height = 18;
             brighter.Text = "Brighter";
 
-            _gainLabel = new Label();
-            _gainLabel.Left = 580;
-            _gainLabel.Top = 40;
-            _gainLabel.Width = 80;
-            _gainLabel.Height = 22;
-            _gainLabel.Text = "Gain";
-            _gainLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _brightnessLabel = new Label();
+            _brightnessLabel.Left = 580;
+            _brightnessLabel.Top = 40;
+            _brightnessLabel.Width = 110;
+            _brightnessLabel.Height = 22;
+            _brightnessLabel.Text = "Brightness";
+            _brightnessLabel.TextAlign = ContentAlignment.MiddleLeft;
 
-            _gain = new TrackBar();
-            _gain.Left = 660;
-            _gain.Top = 34;
-            _gain.Width = 260;
-            _gain.Height = 30;
-            _gain.TickStyle = TickStyle.None;
-            _gain.Enabled = false;
-            _gain.Scroll += OnGainScroll;
+            _brightness = new TrackBar();
+            _brightness.Left = 660;
+            _brightness.Top = 34;
+            _brightness.Width = 260;
+            _brightness.Height = 30;
+            _brightness.TickStyle = TickStyle.None;
+            _brightness.Enabled = false;
+            _brightness.Scroll += OnBrightnessScroll;
+
+            Button check = new Button();
+            check.Text = "Check";
+            check.Left = 766;
+            check.Top = 7;
+            check.Width = 60;
+            check.Click += OnCheck;
+
+            _lensButton = new Button();
+            _lensButton.Text = "Lens";
+            _lensButton.Left = 834;
+            _lensButton.Top = 7;
+            _lensButton.Width = 60;
+            _lensButton.Click += OnLens;
+
+            _lockButton = new Button();
+            _lockButton.Text = "Lock";
+            _lockButton.Left = 900;
+            _lockButton.Top = 7;
+            _lockButton.Width = 56;
+            _lockButton.Click += OnLock;
+
+            Label thicknessLabel = new Label();
+            thicknessLabel.Left = 8;
+            thicknessLabel.Top = 90;
+            thicknessLabel.Width = 64;
+            thicknessLabel.Height = 20;
+            thicknessLabel.Text = "Thickness";
+            thicknessLabel.TextAlign = ContentAlignment.MiddleLeft;
+
+            // Top face height scales the size, so a wrong thickness moves every reading. Set it for each board.
+            _thicknessBox = new NumericUpDown();
+            _thicknessBox.Left = 72;
+            _thicknessBox.Top = 88;
+            _thicknessBox.Width = 70;
+            _thicknessBox.DecimalPlaces = 3;
+            _thicknessBox.Increment = 0.0625m;
+            _thicknessBox.Minimum = 0.125m;
+            _thicknessBox.Maximum = 12m;
+            _thicknessBox.Value = (decimal)Math.Max(0.125, Math.Min(12, component.Thickness));
+            _thicknessBox.ValueChanged += OnThicknessChanged;
 
             _numbers = new Label();
-            _numbers.Left = 8;
+            _numbers.Left = 152;
             _numbers.Top = 88;
             _numbers.Width = 760;
             _numbers.Height = 22;
@@ -409,12 +517,26 @@ namespace SpruceBeetle.Create
             bar.Controls.Add(reset);
             bar.Controls.Add(accept);
             bar.Controls.Add(cameraSettings);
+            bar.Controls.Add(auto);
+            bar.Controls.Add(check);
+            bar.Controls.Add(_lensButton);
+            bar.Controls.Add(_lockButton);
+            bar.Controls.Add(thicknessLabel);
+            bar.Controls.Add(_thicknessBox);
             bar.Controls.Add(_exposureLabel);
             bar.Controls.Add(_exposure);
             bar.Controls.Add(darker);
             bar.Controls.Add(brighter);
-            bar.Controls.Add(_gainLabel);
-            bar.Controls.Add(_gain);
+            bar.Controls.Add(_brightnessLabel);
+            bar.Controls.Add(_brightness);
+            Button exposureDown = StepButton("\u2212", _exposure, -1, OnExposureScroll);
+            Button exposureUp = StepButton("+", _exposure, 1, OnExposureScroll);
+            Button brightnessDown = StepButton("\u2212", _brightness, -1, OnBrightnessScroll);
+            Button brightnessUp = StepButton("+", _brightness, 1, OnBrightnessScroll);
+            bar.Controls.Add(exposureDown);
+            bar.Controls.Add(exposureUp);
+            bar.Controls.Add(brightnessDown);
+            bar.Controls.Add(brightnessUp);
             bar.Controls.Add(_numbers);
             bar.Controls.Add(_status);
 
@@ -422,16 +544,25 @@ namespace SpruceBeetle.Create
             Controls.Add(bar);
 
             // Anchors are measured before the bar has its docked width, so place the sliders from
-            // the bar's real width each time it changes: Exposure fills the left half, Gain the right.
-            bar.Resize += delegate
+            // the bar's real width each time it changes: Exposure fills the left half, Brightness the right.
+            Action layoutSliders = delegate
             {
                 int half = bar.ClientSize.Width / 2;
-                _exposure.Width = Math.Max(120, half - _exposure.Left - 8);
+                exposureDown.Left = _exposureLabel.Right;
+                _exposure.Left = exposureDown.Right + 2;
+                _exposure.Width = Math.Max(120, half - _exposure.Left - exposureUp.Width - 10);
+                exposureUp.Left = _exposure.Right + 2;
+                darker.Left = _exposure.Left;
                 brighter.Left = _exposure.Right - brighter.Width;
-                _gainLabel.Left = half + 8;
-                _gain.Left = _gainLabel.Right;
-                _gain.Width = Math.Max(120, bar.ClientSize.Width - _gain.Left - 8);
+
+                _brightnessLabel.Left = half + 8;
+                brightnessDown.Left = _brightnessLabel.Right;
+                _brightness.Left = brightnessDown.Right + 2;
+                _brightness.Width = Math.Max(120, bar.ClientSize.Width - _brightness.Left - brightnessUp.Width - 10);
+                brightnessUp.Left = _brightness.Right + 2;
             };
+            bar.Resize += delegate { layoutSliders(); };
+            Load += delegate { layoutSliders(); };
 
             _sliderDelay = new Timer();
             _sliderDelay.Interval = 200;
@@ -475,6 +606,16 @@ namespace SpruceBeetle.Create
         {
             if (IsDisposed)
                 return;
+            decimal thickness = (decimal)Math.Max(0.125, Math.Min(12, _component.Thickness));
+            if (_thicknessBox.Value != thickness)
+            {
+                _syncingThickness = true;
+                _thicknessBox.Value = thickness;
+                _syncingThickness = false;
+                _recent.Clear();
+                _measuredVersion = -1;
+            }
+
             ShowNumbers(null);
         }
 
@@ -597,36 +738,554 @@ namespace SpruceBeetle.Create
 
             _camera = camera;
             _tune = new CameraTune(device.MonikerString);
-            _tuneOnNextFrame = false;
-            _settleStart = DateTime.MinValue;
+            _autoPhase = 0;
             _lastFrame = DateTime.Now;
             _camera.NewFrame += OnNewFrame;
             _camera.PlayingFinished += OnPlayingFinished;
             _camera.Start();
 
-            string opened = device.Name + (size == null
+            _measureMessage = device.Name + (size == null
                 ? "."
                 : " at " + size.FrameSize.Width + " x " + size.FrameSize.Height + ", " + size.AverageFrameRate + " fps.");
-            _status.Text = opened;
+            StartOrHold(device.MonikerString);
 
+            if (size != null)
+            {
+                string moniker = device.MonikerString;
+                int width = size.FrameSize.Width;
+                int height = size.FrameSize.Height;
+                Task.Run(delegate
+                {
+                    LensModel lens = LensModel.Load(moniker, width, height);
+                    if (lens == null)
+                        return;
+                    OnUi(delegate
+                    {
+                        if (request != _cameraRequest)
+                        {
+                            lens.Dispose();
+                            return;
+                        }
+
+                        _lens = lens;
+                        _measureMessage += " Lens calibrated (" + lens.Views + " views).";
+                        ShowStatus();
+                    });
+                });
+            }
+        }
+
+
+        // Lock the camera's own auto modes and run Measure's exposure search on the mat.
+        void StartAuto()
+        {
             CameraTune tune = _tune;
+            if (tune == null)
+            {
+                _status.Text = "Open the camera first.";
+                return;
+            }
+
+            if (_locked)
+                Unlock();
+            _sliderDelay.Stop();
+            _autoPhase = 0;
+            _autoPosted = true;
+            _autoExposure = CameraTune.ShortestSteadyExposure;
+            _autoGain = 0;
+            _autoSteps = 0;
+            _autoColorNote = "";
+            _manual = false;
+            _steadyRunning = false;
+            _steadyPending = false;
+            SetCameraNote("Auto: settling white balance and focus...");
             tune.Post(delegate (CameraTune t)
             {
-                string note;
-                bool saved = t.ApplySaved(out note);
-                if (!saved)
-                    t.AllowAuto();
+                t.StartSearch();
                 CameraTune.Levels levels = t.Read();
                 OnUi(delegate
                 {
                     if (tune != _tune)
                         return;
                     ShowLevels(levels);
-                    _tuneOnNextFrame = !saved;
-                    _settleStart = DateTime.MinValue;
-                    _status.Text = opened + " " + (saved ? note : "Settling exposure...");
+                    _autoPosted = false;
+                    _autoPhase = 1;
+                    _autoWait = DateTime.Now.AddSeconds(1.5);
                 });
             });
+        }
+
+
+        // Called with each new camera frame while the search runs. Each change waits about half a second so
+        // the frames that get metered were taken with the new setting.
+        void StepAuto(Bitmap frame)
+        {
+            CameraTune tune = _tune;
+            if (_autoPhase == 0 || _autoPosted || tune == null || DateTime.Now < _autoWait)
+                return;
+
+            if (_autoPhase == 1)
+            {
+                _autoPosted = true;
+                tune.Post(delegate (CameraTune t)
+                {
+                    string note = t.LockColor();
+                    OnUi(delegate
+                    {
+                        if (tune != _tune)
+                            return;
+                        _autoColorNote = note;
+                        _autoPosted = false;
+                        if (_autoPhase == 1)
+                        {
+                            _autoPhase = 2;
+                            _autoWait = DateTime.Now.AddSeconds(0.5);
+                        }
+                    });
+                });
+                return;
+            }
+
+            double highlight;
+            double clipped;
+            MeterMat(frame, out highlight, out clipped);
+            int exposure = _autoExposure;
+            int gain = _autoGain;
+            CameraTune.Verdict verdict = CameraTune.ExposureStep(highlight, clipped, ref exposure, ref gain);
+            _autoSteps++;
+            if (verdict == CameraTune.Verdict.Adjust && _autoSteps < AutoMaxSteps)
+            {
+                _autoExposure = exposure;
+                _autoGain = gain;
+                _autoPosted = true;
+                SetCameraNote("Auto: mat at " + highlight.ToString("0") + ", "
+                    + (clipped * 100).ToString("0.0") + " % clipped. Trying exposure " + exposure + ", gain " + gain + "...");
+                tune.Post(delegate (CameraTune t)
+                {
+                    t.SetExposure(exposure);
+                    t.SetGain(gain);
+                    OnUi(delegate
+                    {
+                        if (tune != _tune)
+                            return;
+                        _autoPosted = false;
+                        _autoWait = DateTime.Now.AddSeconds(0.5);
+                    });
+                });
+                return;
+            }
+
+            _autoPhase = 0;
+            string result = "Auto: exposure " + _autoExposure + ", gain " + _autoGain + ", mat at " + highlight.ToString("0")
+                + ", " + (clipped * 100).ToString("0.0") + " % clipped. " + _autoColorNote;
+            if (verdict == CameraTune.Verdict.TooBright)
+                result += " Still too bright at the shortest shutter: dim, move or diffuse the lamps.";
+            else if (verdict == CameraTune.Verdict.TooDark)
+                result += " Still too dark at full gain: add light.";
+            else if (verdict == CameraTune.Verdict.Adjust)
+                result += " Stopped after " + AutoMaxSteps + " steps.";
+            if (_autoExposure < CameraTune.ShortestSteadyExposure)
+                result += " The light is strong enough that the shutter is shorter than 1/120 s, so expect flicker bands.";
+            SetCameraNote(result.Trim());
+            RequestLevels();
+            _steadyPending = true;
+            _steadyAchieved = 0;
+        }
+
+
+        // A slider move is the user taking over: Auto and the steadiness search stop until Auto is pressed.
+        void StopTuning()
+        {
+            _manual = true;
+            _autoPhase = 0;
+            _steadyRunning = false;
+            _steadyPending = false;
+        }
+
+
+        // Lock holds every picture setting as it is now: no Auto on open, no steadiness search, sliders off.
+        // The held look is saved per camera and applied again when Measure opens. Unlock, or Auto, releases it.
+        void OnLock(object sender, EventArgs e)
+        {
+            if (_locked)
+            {
+                Unlock();
+                SetCameraNote("Unlocked. The picture stays as it is; press Auto to tune again.");
+                return;
+            }
+
+            CameraTune tune = _tune;
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (tune == null || device == null)
+            {
+                _status.Text = "Open the camera first.";
+                return;
+            }
+
+            StopTuning();
+            SetLocked(true);
+            int gain = _autoGain;
+            string moniker = device.MonikerString;
+            tune.Post(delegate (CameraTune t)
+            {
+                CameraTune.Held held = t.ReadHeld(gain);
+                CameraTune.SaveHeld(moniker, held);
+                OnUi(delegate
+                {
+                    if (tune == _tune)
+                        SetCameraNote("Locked: " + held + ". Kept when Measure opens again. Unlock or Auto to change it.");
+                });
+            });
+        }
+
+
+        void Unlock()
+        {
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            if (device != null)
+                CameraTune.SaveHeld(device.MonikerString, null);
+            SetLocked(false);
+            RequestLevels();
+        }
+
+
+        void SetLocked(bool locked)
+        {
+            _locked = locked;
+            _lockButton.Text = locked ? "Unlock" : "Lock";
+            if (locked)
+            {
+                _exposure.Enabled = false;
+                _brightness.Enabled = false;
+            }
+        }
+
+
+        // On camera open: a held look is applied (twice, as the C920 can fall back to auto exposure while the
+        // stream starts); otherwise Auto runs.
+        void StartOrHold(string moniker)
+        {
+            CameraTune.Held held = CameraTune.LoadHeld(moniker);
+            CameraTune tune = _tune;
+            if (held == null || tune == null)
+            {
+                StartAuto();
+                return;
+            }
+
+            StopTuning();
+            SetLocked(true);
+            _autoExposure = held.Exposure;
+            _autoGain = held.Gain;
+            SetCameraNote("Locked: " + held + ". Unlock or Auto to change it.");
+            Action<CameraTune> apply = delegate (CameraTune t) { t.ApplyHeld(held); };
+            tune.Post(apply);
+            Task.Delay(1500).ContinueWith(delegate
+            {
+                OnUi(delegate
+                {
+                    if (tune == _tune && _locked)
+                        tune.Post(apply);
+                });
+            });
+        }
+
+
+        // Camera tuning has its own line under the board reading, which is replaced on every measurement.
+        void SetCameraNote(string note)
+        {
+            _cameraNote = note ?? "";
+            ShowStatus();
+        }
+
+
+        void ShowStatus()
+        {
+            _status.Text = _cameraNote.Length == 0 ? _measureMessage : _measureMessage + "\n" + _cameraNote;
+        }
+
+
+        // Steadiness search (a setup step, after Auto). Each candidate exposure and gain near Auto's answer is
+        // held while SteadySamples readings of the same board are taken; the score is the spread of those
+        // readings (robust standard deviation of the short and long sides) plus penalties for missed
+        // readings, unfitted edges and a clipped mat. The steadiest candidate is kept and the settings are
+        // then held fixed. It runs once a board is in view after Auto, and again when readings of an
+        // unmoved board spread wider than JumpyInches and twice the spread the last search reached.
+        void StartSteady(string why)
+        {
+            CameraTune tune = _tune;
+            if (tune == null || _autoPhase != 0 || _steadyRunning)
+                return;
+
+            _steadyPending = false;
+            _steadyCandidates.Clear();
+            int e = _autoExposure;
+            int g = _autoGain;
+            _steadyCandidates.Add(new[] { e, g });
+            if (e - 1 >= CameraTune.ShortestExposure)
+                _steadyCandidates.Add(new[] { e - 1, g });
+            if (e + 1 <= CameraTune.LongestExposure)
+                _steadyCandidates.Add(new[] { e + 1, g });
+            if (g > 0)
+            {
+                _steadyCandidates.Add(new[] { e, g / 2 });
+                _steadyCandidates.Add(new[] { e, Math.Min(255, g + g / 2 + 8) });
+            }
+
+            _steadyRunning = true;
+            _steadyIndex = 0;
+            _steadyBestScore = double.MaxValue;
+            _steadyBest = _steadyCandidates[0];
+            _steadyBestSpread = 0;
+            _steadyWhy = why;
+            ApplySteadyCandidate();
+        }
+
+
+        void ApplySteadyCandidate()
+        {
+            CameraTune tune = _tune;
+            if (tune == null)
+            {
+                _steadyRunning = false;
+                return;
+            }
+
+            int[] candidate = _steadyCandidates[_steadyIndex];
+            _steadySamples.Clear();
+            _steadyClipped = 0;
+            _steadyPosted = true;
+            SetCameraNote(_steadyWhy + " Steady: trying exposure " + candidate[0] + ", gain " + candidate[1]
+                + " (" + (_steadyIndex + 1) + " of " + _steadyCandidates.Count + "). Keep the board still.");
+            tune.Post(delegate (CameraTune t)
+            {
+                t.SetExposure(candidate[0]);
+                t.SetGain(candidate[1]);
+                OnUi(delegate
+                {
+                    if (tune != _tune)
+                        return;
+                    _steadyPosted = false;
+                    _steadyWait = DateTime.Now.AddSeconds(0.7);
+                });
+            });
+        }
+
+
+        // One reading during the search; measured is null for a frame where the board was not found.
+        void StepSteady(BoardMeasure measured)
+        {
+            if (!_steadyRunning || _steadyPosted || DateTime.Now < _steadyWait)
+                return;
+
+            if (measured != null)
+            {
+                double a;
+                double b;
+                measured.PlanSize(measured.Corners, out a, out b);
+                _steadySamples.Add(new[] { Math.Min(a, b), Math.Max(a, b), measured.FittedEdges });
+            }
+            else
+            {
+                _steadySamples.Add(null);
+            }
+
+            if (_frame != null)
+            {
+                double highlight;
+                double clipped;
+                MeterMat(_frame, out highlight, out clipped);
+                _steadyClipped = Math.Max(_steadyClipped, clipped);
+            }
+
+            if (_steadySamples.Count < SteadySamples)
+                return;
+
+            double spread;
+            double score = SteadyScore(_steadySamples, _steadyClipped, out spread);
+            if (score < _steadyBestScore)
+            {
+                _steadyBestScore = score;
+                _steadyBest = _steadyCandidates[_steadyIndex];
+                _steadyBestSpread = spread;
+            }
+
+            _steadyIndex++;
+            if (_steadyIndex < _steadyCandidates.Count)
+            {
+                ApplySteadyCandidate();
+                return;
+            }
+
+            FinishSteady();
+        }
+
+
+        static double SteadyScore(System.Collections.Generic.List<double[]> samples, double clipped, out double spread)
+        {
+            System.Collections.Generic.List<double> shortSides = new System.Collections.Generic.List<double>();
+            System.Collections.Generic.List<double> longSides = new System.Collections.Generic.List<double>();
+            double fitted = 0;
+            foreach (double[] s in samples)
+            {
+                if (s == null)
+                    continue;
+                shortSides.Add(s[0]);
+                longSides.Add(s[1]);
+                fitted += s[2];
+            }
+
+            spread = double.MaxValue;
+            if (shortSides.Count < samples.Count / 2)
+                return 100;
+
+            spread = Math.Max(RobustSigma(shortSides), RobustSigma(longSides));
+            double missed = 1.0 - shortSides.Count / (double)samples.Count;
+            double unfitted = 4.0 - fitted / shortSides.Count;
+            return RobustSigma(shortSides) + RobustSigma(longSides)
+                + 0.5 * missed + 0.02 * unfitted + (clipped > 0.05 ? clipped : 0);
+        }
+
+
+        // Median absolute deviation scaled to a standard deviation, so one wild reading does not dominate.
+        static double RobustSigma(System.Collections.Generic.List<double> values)
+        {
+            if (values.Count < 2)
+                return 0;
+            double[] v = values.ToArray();
+            Array.Sort(v);
+            double median = v[v.Length / 2];
+            double[] dev = new double[v.Length];
+            for (int i = 0; i < v.Length; i++)
+                dev[i] = Math.Abs(v[i] - median);
+            Array.Sort(dev);
+            return 1.4826 * dev[dev.Length / 2];
+        }
+
+
+        void FinishSteady()
+        {
+            _steadyRunning = false;
+            CameraTune tune = _tune;
+            int[] best = _steadyBest;
+            _autoExposure = best[0];
+            _autoGain = best[1];
+            _steadyAchieved = _steadyBestSpread;
+            _steadyCooldown = DateTime.Now.AddSeconds(30);
+            _recent.Clear();
+            string note = "Steady: kept exposure " + best[0] + ", gain " + best[1]
+                + (_steadyBestScore >= 100
+                    ? ". The board was not found often enough to compare settings."
+                    : ", readings within \u00b1" + _steadyBestSpread.ToString("0.000") + " in (tried "
+                        + _steadyCandidates.Count + " settings).");
+            if (best[0] < CameraTune.ShortestSteadyExposure)
+                note += " Shutter shorter than 1/120 s: expect flicker bands.";
+            SetCameraNote(note);
+            if (tune == null)
+                return;
+            tune.Post(delegate (CameraTune t)
+            {
+                t.SetExposure(best[0]);
+                t.SetGain(best[1]);
+                CameraTune.Levels levels = t.Read();
+                OnUi(delegate
+                {
+                    if (tune == _tune)
+                        ShowLevels(levels);
+                });
+            });
+        }
+
+
+        // After each good reading: start the search once a board is in view after Auto, or again when the
+        // readings of an unmoved board have spread out.
+        void WatchSteadiness()
+        {
+            if (_steadyRunning || _manual || _locked || _autoPhase != 0 || _tune == null)
+                return;
+
+            if (_steadyPending)
+            {
+                StartSteady("");
+                return;
+            }
+
+            if (_recent.Count < RecentCount || DateTime.Now < _steadyCooldown)
+                return;
+
+            double spread = RecentSpread();
+            if (spread > JumpyInches && spread > 2 * _steadyAchieved)
+                StartSteady("Readings jumping \u00b1" + spread.ToString("0.00") + " in.");
+        }
+
+
+        double RecentSpread()
+        {
+            System.Collections.Generic.List<double> s = new System.Collections.Generic.List<double>();
+            System.Collections.Generic.List<double> l = new System.Collections.Generic.List<double>();
+            foreach (double[] r in _recent)
+            {
+                s.Add(r[0]);
+                l.Add(r[1]);
+            }
+
+            return Math.Max(RobustSigma(s), RobustSigma(l));
+        }
+
+
+        // Brightness of the white mat: the middle 60 % of the frame, every 6th pixel. highlight is the
+        // 95th-percentile luminance; clipped is the share of sampled pixels with any channel at 250 or more.
+        static void MeterMat(Bitmap frame, out double highlight, out double clipped)
+        {
+            highlight = 0;
+            clipped = 0;
+            int x0 = frame.Width / 5;
+            int x1 = frame.Width - x0;
+            int y0 = frame.Height / 5;
+            int y1 = frame.Height - y0;
+            int[] histogram = new int[256];
+            int count = 0;
+            int clip = 0;
+            Rectangle rect = new Rectangle(0, 0, frame.Width, frame.Height);
+            System.Drawing.Imaging.BitmapData data = frame.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            try
+            {
+                byte[] row = new byte[data.Stride];
+                for (int y = y0; y < y1; y += 6)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, row, 0, data.Stride);
+                    for (int x = x0; x < x1; x += 6)
+                    {
+                        int b = row[x * 3];
+                        int g = row[x * 3 + 1];
+                        int r = row[x * 3 + 2];
+                        histogram[(r * 299 + g * 587 + b * 114) / 1000]++;
+                        if (r >= 250 || g >= 250 || b >= 250)
+                            clip++;
+                        count++;
+                    }
+                }
+            }
+            finally
+            {
+                frame.UnlockBits(data);
+            }
+
+            if (count == 0)
+                return;
+            clipped = clip / (double)count;
+            int target = (int)(0.95 * count);
+            int seen = 0;
+            for (int v = 0; v < 256; v++)
+            {
+                seen += histogram[v];
+                if (seen >= target)
+                {
+                    highlight = v;
+                    break;
+                }
+            }
         }
 
 
@@ -712,18 +1371,40 @@ namespace SpruceBeetle.Create
             if (_syncingSliders)
                 return;
             _exposureLabel.Text = ExposureText(_exposure.Value);
-            _tuneOnNextFrame = false;
+            StopTuning();
             _sliderDelay.Stop();
             _sliderDelay.Start();
         }
 
 
-        void OnGainScroll(object sender, EventArgs e)
+        // One step per click, then the same path as a drag: label, debounce, write.
+        Button StepButton(string text, TrackBar track, int step, EventHandler moved)
+        {
+            Button button = new Button();
+            button.Text = text;
+            button.Top = 36;
+            button.Width = 26;
+            button.Height = 24;
+            button.Click += delegate
+            {
+                if (!track.Enabled)
+                    return;
+                int value = Math.Max(track.Minimum, Math.Min(track.Maximum, track.Value + step));
+                if (value == track.Value)
+                    return;
+                track.Value = value;
+                moved(track, EventArgs.Empty);
+            };
+            return button;
+        }
+
+
+        void OnBrightnessScroll(object sender, EventArgs e)
         {
             if (_syncingSliders)
                 return;
-            _gainLabel.Text = "Gain " + _gain.Value;
-            _tuneOnNextFrame = false;
+            _brightnessLabel.Text = "Brightness " + _brightness.Value;
+            StopTuning();
             _sliderDelay.Stop();
             _sliderDelay.Start();
         }
@@ -737,33 +1418,31 @@ namespace SpruceBeetle.Create
                 return;
 
             int exposure = _exposure.Value;
-            int gain = _gain.Value;
+            int brightness = _brightness.Value;
             bool setExposure = _exposure.Enabled && exposure != _appliedExposure;
-            bool setGain = _gain.Enabled && gain != _appliedGain;
-            if (!setExposure && !setGain)
+            bool setBrightness = _brightness.Enabled && brightness != _appliedBrightness;
+            if (!setExposure && !setBrightness)
                 return;
             _appliedExposure = exposure;
-            _appliedGain = gain;
+            _appliedBrightness = brightness;
 
             tune.Post(delegate (CameraTune t)
             {
                 bool ok = true;
                 if (setExposure)
                     ok &= t.SetExposure(exposure);
-                if (setGain)
-                    ok &= t.SetGain(gain);
-                if (ok)
-                    CameraTune.Save(t.Moniker, exposure, gain);
+                if (setBrightness)
+                    ok &= t.SetBrightness(brightness);
                 OnUi(delegate
                 {
                     if (tune != _tune)
                         return;
                     if (!ok)
-                        _status.Text = "Could not change this camera's exposure or gain.";
+                        _status.Text = "Could not change this camera's exposure or brightness.";
                     else if (exposure < CameraTune.ShortestSteadyExposure)
-                        _status.Text = "Saved. Exposure shorter than 1/120 s shows the light flicker as bands. Use Gain to darken.";
+                        _status.Text = "Manual: exposure " + exposure + " is shorter than 1/120 s, so the light flicker shows as bands. Auto finds settings again.";
                     else
-                        _status.Text = "Saved exposure " + exposure + ", gain " + gain + ".";
+                        _status.Text = "Manual: exposure " + exposure + ", brightness " + brightness + ". Auto finds settings again.";
                 });
             });
         }
@@ -799,9 +1478,9 @@ namespace SpruceBeetle.Create
         void DisableSliders()
         {
             _exposure.Enabled = false;
-            _gain.Enabled = false;
+            _brightness.Enabled = false;
             _exposureLabel.Text = "Exposure";
-            _gainLabel.Text = "Gain";
+            _brightnessLabel.Text = "Brightness";
         }
 
 
@@ -815,7 +1494,7 @@ namespace SpruceBeetle.Create
                     _exposure.Minimum = levels.ExposureMin;
                     _exposure.Maximum = levels.ExposureMax;
                     _exposure.Value = levels.Exposure;
-                    _exposure.Enabled = true;
+                    _exposure.Enabled = !_locked;
                     _appliedExposure = levels.Exposure;
                     _exposureLabel.Text = ExposureText(levels.Exposure);
                 }
@@ -825,19 +1504,19 @@ namespace SpruceBeetle.Create
                     _exposureLabel.Text = "Exposure";
                 }
 
-                if (levels.HasGain)
+                if (levels.HasBrightness)
                 {
-                    _gain.Minimum = levels.GainMin;
-                    _gain.Maximum = levels.GainMax;
-                    _gain.Value = levels.Gain;
-                    _gain.Enabled = true;
-                    _appliedGain = levels.Gain;
-                    _gainLabel.Text = "Gain " + levels.Gain;
+                    _brightness.Minimum = levels.BrightnessMin;
+                    _brightness.Maximum = levels.BrightnessMax;
+                    _brightness.Value = levels.Brightness;
+                    _brightness.Enabled = !_locked;
+                    _appliedBrightness = levels.Brightness;
+                    _brightnessLabel.Text = "Brightness " + levels.Brightness;
                 }
                 else
                 {
-                    _gain.Enabled = false;
-                    _gainLabel.Text = "Gain";
+                    _brightness.Enabled = false;
+                    _brightnessLabel.Text = "Brightness";
                 }
             }
             finally
@@ -851,11 +1530,25 @@ namespace SpruceBeetle.Create
         void OnNewFrame(object sender, NewFrameEventArgs e)
         {
             Bitmap copy = (Bitmap)e.Frame.Clone();
+            bool straight = false;
+            LensModel lens = _lens;
+            if (lens != null && !_lensMode)
+            {
+                Bitmap straightened = lens.Straighten(copy);
+                if (straightened != null)
+                {
+                    copy.Dispose();
+                    copy = straightened;
+                    straight = true;
+                }
+            }
+
             Bitmap dropped;
             lock (_pendingLock)
             {
                 dropped = _pending;
                 _pending = copy;
+                _pendingStraight = straight;
             }
 
             if (dropped != null)
@@ -885,9 +1578,11 @@ namespace SpruceBeetle.Create
         {
             System.Threading.Interlocked.Exchange(ref _framePosted, 0);
             Bitmap copy;
+            bool straight;
             lock (_pendingLock)
             {
                 copy = _pending;
+                straight = _pendingStraight;
                 _pending = null;
             }
 
@@ -901,36 +1596,11 @@ namespace SpruceBeetle.Create
 
             _lastFrame = DateTime.Now;
             _restartedStall = false;
-            if (_tuneOnNextFrame && _tune != null)
-            {
-                // About 1.5 s after the first frame, so auto can match the lights first.
-                if (_settleStart == DateTime.MinValue)
-                {
-                    _settleStart = DateTime.Now;
-                }
-                else if ((DateTime.Now - _settleStart).TotalSeconds >= 1.5)
-                {
-                    _tuneOnNextFrame = false;
-                    CameraTune tune = _tune;
-                    FilterInfo device = _cameras.SelectedItem as FilterInfo;
-                    string name = device != null ? device.Name : "Camera";
-                    tune.Post(delegate (CameraTune t)
-                    {
-                        string note = t.ApplyShopDefaults();
-                        CameraTune.Levels levels = t.Read();
-                        OnUi(delegate
-                        {
-                            if (tune != _tune)
-                                return;
-                            ShowLevels(levels);
-                            _status.Text = name + "  " + note;
-                        });
-                    });
-                }
-            }
+            StepAuto(copy);
 
             Bitmap previous = _frame;
             _frame = copy;
+            _frameStraight = straight;
             _frameVersion++;
             if (previous != null)
                 previous.Dispose();
@@ -965,6 +1635,7 @@ namespace SpruceBeetle.Create
 
                 Bitmap previous = _frame;
                 _frame = loaded;
+                _frameStraight = false;
                 _frameVersion++;
                 _sourceVersion++;
                 _corners = null;
@@ -994,12 +1665,20 @@ namespace SpruceBeetle.Create
             if (_measuredVersion == _frameVersion)
                 return;
 
+            if (_lensMode)
+            {
+                CalibrateFrame();
+                return;
+            }
+
             Bitmap shot = (Bitmap)_frame.Clone();
             int frameVersion = _frameVersion;
             int sourceVersion = _sourceVersion;
             double square = _component.SquareInches;
             double thickness = _component.Thickness;
             PointF? pick = _pick;
+            LensModel lens = _lens;
+            double[] intrinsics = _frameStraight && lens != null ? lens.Straightened : null;
             _busy = true;
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
@@ -1008,7 +1687,7 @@ namespace SpruceBeetle.Create
                 string error = null;
                 try
                 {
-                    measured = BoardMeasure.FromBitmap(shot, square, pick, thickness);
+                    measured = BoardMeasure.FromBitmap(shot, square, pick, thickness, intrinsics);
                 }
                 catch (Exception ex)
                 {
@@ -1032,6 +1711,47 @@ namespace SpruceBeetle.Create
         }
 
 
+        // Lens mode: offer the latest raw frame to the calibrator, off the window thread.
+        void CalibrateFrame()
+        {
+            LensModel.Calibrator calibrator = _calibrator;
+            if (calibrator == null || _frameStraight)
+                return;
+
+            Bitmap shot = (Bitmap)_frame.Clone();
+            _measuredVersion = _frameVersion;
+            _busy = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string note;
+                try
+                {
+                    note = calibrator.TryAdd(shot);
+                }
+                catch (Exception ex)
+                {
+                    note = "Calibration error: " + ex.Message;
+                }
+                finally
+                {
+                    shot.Dispose();
+                }
+
+                OnUi(delegate
+                {
+                    _busy = false;
+                    if (calibrator != _calibrator)
+                        return;
+                    SetCameraNote("Lens: " + note + " " + calibrator.Count + " of " + LensModel.Calibrator.Needed
+                        + " views, " + calibrator.Tilted + " of " + LensModel.Calibrator.TiltedNeeded
+                        + " tilted about 30 degrees. Cover the whole picture, corners too. Finish solves early (8 views, 5 tilted).");
+                    if (calibrator.Count >= LensModel.Calibrator.Needed && calibrator.Tilted >= LensModel.Calibrator.TiltedNeeded)
+                        SolveLens();
+                });
+            });
+        }
+
+
         void ShowMeasure(BoardMeasure measured, string error, int frameVersion, int sourceVersion)
         {
             _busy = false;
@@ -1044,35 +1764,117 @@ namespace SpruceBeetle.Create
 
             if (error != null)
             {
-                _status.Text = "Measuring failed. " + error;
+                _measureMessage = "Measuring failed. " + error;
+                ShowStatus();
+                StepSteady(null);
                 return;
             }
 
-            _status.Text = measured.Message;
+            _measureMessage = measured.Message;
+            ShowStatus();
             if (!measured.Ok)
             {
                 _corners = null;
                 _picture.Invalidate();
                 ShowNumbers(null);
+                StepSteady(null);
                 return;
             }
 
             _corners = measured.Corners;
             _measure = measured;
+            Remember(measured, sourceVersion);
+            StepSteady(measured);
+            WatchSteadiness();
             ShowNumbers(measured);
             _picture.Invalidate();
+        }
+
+
+        void Remember(BoardMeasure measured, int sourceVersion)
+        {
+            if (_recentVersion != sourceVersion)
+            {
+                _recent.Clear();
+                _recentVersion = sourceVersion;
+            }
+
+            double a;
+            double b;
+            measured.PlanSize(measured.Corners, out a, out b);
+            double shortSide = Math.Min(a, b);
+            double longSide = Math.Max(a, b);
+            double medianShort;
+            double medianLong;
+            if (MedianSize(out medianShort, out medianLong)
+                && (Math.Abs(shortSide - medianShort) > NewBoardInches || Math.Abs(longSide - medianLong) > NewBoardInches))
+                _recent.Clear();
+
+            _recent.Add(new[] { shortSide, longSide });
+            if (_recent.Count > RecentCount)
+                _recent.RemoveAt(0);
+        }
+
+
+        bool MedianSize(out double shortSide, out double longSide)
+        {
+            shortSide = 0;
+            longSide = 0;
+            int n = _recent.Count;
+            if (n == 0)
+                return false;
+
+            double[] s = new double[n];
+            double[] l = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                s[i] = _recent[i][0];
+                l[i] = _recent[i][1];
+            }
+
+            Array.Sort(s);
+            Array.Sort(l);
+            shortSide = n % 2 == 1 ? s[n / 2] : 0.5 * (s[n / 2 - 1] + s[n / 2]);
+            longSide = n % 2 == 1 ? l[n / 2] : 0.5 * (l[n / 2 - 1] + l[n / 2]);
+            return true;
+        }
+
+
+        // Dragged corners are the user's answer, so they are used as they stand. Otherwise the median of the
+        // recent frames for this board.
+        bool CurrentSize(out double shortSide, out double longSide, out int frames)
+        {
+            frames = 0;
+            shortSide = 0;
+            longSide = 0;
+            if (_corners == null || _measure == null)
+                return false;
+
+            if (!_holdCorners && _recentVersion == _sourceVersion && MedianSize(out shortSide, out longSide))
+            {
+                frames = _recent.Count;
+                return true;
+            }
+
+            double a;
+            double b;
+            _measure.PlanSize(_corners, out a, out b);
+            shortSide = Math.Min(a, b);
+            longSide = Math.Max(a, b);
+            return true;
         }
 
 
         void ShowNumbers(BoardMeasure measured)
         {
             string size = "no board";
-            if (_corners != null && _measure != null)
+            double shortSide;
+            double longSide;
+            int frames;
+            if (CurrentSize(out shortSide, out longSide, out frames))
             {
-                double a;
-                double b;
-                _measure.PlanSize(_corners, out a, out b);
-                size = Math.Min(a, b).ToString("0.00") + " in by " + Math.Max(a, b).ToString("0.00") + " in";
+                size = shortSide.ToString("0.00") + " in by " + longSide.ToString("0.00") + " in"
+                    + (frames > 1 ? "   (median of " + frames + ", \u00b1" + RecentSpread().ToString("0.00") + ")" : "");
             }
             else if (measured != null && measured.Ok)
             {
@@ -1082,23 +1884,230 @@ namespace SpruceBeetle.Create
                     + " in";
             }
 
-            _numbers.Text = "Write  " + _component.DisplayNext().ToString("0")
-                + "     thickness " + _component.Thickness.ToString("0.###")
-                + "     " + size;
+            _numbers.Text = "Write  " + _component.DisplayNext().ToString("0") + "     " + size;
+        }
+
+
+        void OnThicknessChanged(object sender, EventArgs e)
+        {
+            if (_syncingThickness)
+                return;
+            _component.SetThickness((double)_thicknessBox.Value);
+            // Every reading so far was scaled to the old top face.
+            _recent.Clear();
+            _measuredVersion = -1;
+            MeasureFrame();
+        }
+
+
+        // Tape check: the true size typed in beside Measure's reading, logged for the accuracy record.
+        void OnCheck(object sender, EventArgs e)
+        {
+            double measuredWidth;
+            double measuredLength;
+            int readings;
+            if (_measure == null || !CurrentSize(out measuredWidth, out measuredLength, out readings))
+            {
+                _status.Text = "Measure a board first, then Check it against a tape.";
+                return;
+            }
+
+            double trueWidth;
+            double trueLength;
+            if (!AskTrueSize(measuredWidth, measuredLength, out trueWidth, out trueLength))
+                return;
+
+            MeasureCheckLog.Check c = new MeasureCheckLog.Check();
+            c.MeasuredWidth = measuredWidth;
+            c.MeasuredLength = measuredLength;
+            c.TrueWidth = Math.Min(trueWidth, trueLength);
+            c.TrueLength = Math.Max(trueWidth, trueLength);
+            c.Thickness = _component.Thickness;
+            c.Exposure = _exposure.Enabled ? _exposure.Value : 0;
+            c.Gain = _autoGain;
+            c.Brightness = _brightness.Enabled ? _brightness.Value : 0;
+            c.CameraHeight = _measure.CameraHeight;
+            c.Markers = _measure.MarkerCount;
+            c.FittedEdges = _measure.FittedEdges;
+            c.SharpenedSides = _measure.SharpenedSides;
+            c.LensCorrected = _frameStraight;
+            c.Readings = Math.Max(1, readings);
+            c.Spread = readings > 1 ? RecentSpread() : 0;
+            if (_corners != null)
+            {
+                PointF centre = new PointF((_corners[0].X + _corners[2].X) / 2, (_corners[0].Y + _corners[2].Y) / 2);
+                if (_measure.Mappings != null && _measure.Mappings.Length > 0)
+                    centre = MarkerScale.Map(_measure.Mappings[0], centre);
+                c.CentreX = centre.X;
+                c.CentreY = centre.Y;
+                PointF a = _corners[0];
+                PointF b = Distance(_corners[0], _corners[1]) >= Distance(_corners[1], _corners[2]) ? _corners[1] : _corners[3];
+                c.AngleDegrees = Math.Atan2(b.Y - a.Y, b.X - a.X) * 180 / Math.PI;
+            }
+
+            try
+            {
+                MeasureCheckLog.Append(c);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "Could not save the check. " + ex.Message;
+                return;
+            }
+
+            SetCameraNote("Check saved: measured " + measuredWidth.ToString("0.000") + " x " + measuredLength.ToString("0.000")
+                + ", tape " + c.TrueWidth.ToString("0.000") + " x " + c.TrueLength.ToString("0.000") + ". "
+                + MeasureCheckLog.Summary());
+        }
+
+
+        static double Distance(PointF a, PointF b)
+        {
+            double dx = a.X - b.X;
+            double dy = a.Y - b.Y;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+
+        bool AskTrueSize(double measuredWidth, double measuredLength, out double trueWidth, out double trueLength)
+        {
+            trueWidth = 0;
+            trueLength = 0;
+            using (Form dialog = new Form())
+            {
+                dialog.Text = "Tape check";
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                dialog.ClientSize = new Size(360, 150);
+
+                Label info = new Label();
+                info.Left = 10;
+                info.Top = 10;
+                info.Width = 340;
+                info.Height = 32;
+                info.Text = "Measure read " + measuredWidth.ToString("0.000") + " x " + measuredLength.ToString("0.000")
+                    + " in. Type the tape size, e.g. 5 3/8 or 5.375.";
+
+                Label widthLabel = new Label { Left = 10, Top = 50, Width = 60, Text = "Width" };
+                TextBox width = new TextBox { Left = 80, Top = 48, Width = 120 };
+                Label lengthLabel = new Label { Left = 10, Top = 80, Width = 60, Text = "Length" };
+                TextBox length = new TextBox { Left = 80, Top = 78, Width = 120 };
+                Button ok = new Button { Text = "Save", Left = 190, Top = 112, Width = 75, DialogResult = DialogResult.OK };
+                Button cancel = new Button { Text = "Cancel", Left = 272, Top = 112, Width = 75, DialogResult = DialogResult.Cancel };
+                dialog.Controls.AddRange(new Control[] { info, widthLabel, width, lengthLabel, length, ok, cancel });
+                dialog.AcceptButton = ok;
+                dialog.CancelButton = cancel;
+
+                while (true)
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                        return false;
+                    if (MeasureCheckLog.TryParseInches(width.Text, out trueWidth)
+                        && MeasureCheckLog.TryParseInches(length.Text, out trueLength))
+                        return true;
+                    info.Text = "Could not read those sizes. Use inches like 5 3/8, 5-3/8 or 5.375.";
+                }
+            }
+        }
+
+
+        // Lens: first click starts collecting checkerboard views; the calibration solves itself at 20 views,
+        // or on a second click once at least 8 are kept.
+        void OnLens(object sender, EventArgs e)
+        {
+            if (!_lensMode)
+            {
+                if (_camera == null)
+                {
+                    _status.Text = "Open the camera first.";
+                    return;
+                }
+
+                _lensMode = true;
+                _calibrator = new LensModel.Calibrator();
+                _lensButton.Text = "Finish";
+                _corners = null;
+                _sourceVersion++;
+                _measuredVersion = -1;
+                SetCameraNote("Lens: hold the printed checkerboard (Shop/LensCheckerboard) flat, fully in frame. Move it "
+                    + "over the whole picture, corners too, and tilt it different ways. 0 of " + LensModel.Calibrator.Needed + " views.");
+                return;
+            }
+
+            if (_calibrator != null && _calibrator.Count >= 8)
+            {
+                SolveLens();
+                return;
+            }
+
+            _lensMode = false;
+            _calibrator = null;
+            _lensButton.Text = "Lens";
+            SetCameraNote("Lens calibration cancelled (needs at least 8 views).");
+        }
+
+
+        void SolveLens()
+        {
+            LensModel.Calibrator calibrator = _calibrator;
+            FilterInfo device = _cameras.SelectedItem as FilterInfo;
+            _calibrator = null;
+            _lensButton.Enabled = false;
+            SetCameraNote("Lens: solving from " + calibrator.Count + " views...");
+            Task.Run(delegate
+            {
+                LensModel model = null;
+                string error = null;
+                try
+                {
+                    model = calibrator.Solve(out error);
+                    if (model != null && device != null)
+                        model.Save(device.MonikerString);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+
+                OnUi(delegate
+                {
+                    _lensMode = false;
+                    _lensButton.Text = "Lens";
+                    _lensButton.Enabled = true;
+                    if (model == null)
+                    {
+                        SetCameraNote("Lens calibration not saved. " + (error ?? "Try again with more tilted views.")
+                            + " Measure keeps working without lens correction.");
+                        return;
+                    }
+
+                    LensModel old = _lens;
+                    _lens = model;
+                    if (old != null)
+                        old.Dispose();
+                    _recent.Clear();
+                    _sourceVersion++;
+                    _measuredVersion = -1;
+                    SetCameraNote("Lens calibrated from " + model.Views + " views, fit " + model.Rms.ToString("0.00")
+                        + " px. Frames are now straightened before measuring.");
+                });
+            });
         }
 
 
         void OnAccept(object sender, EventArgs e)
         {
-            if (_corners == null || _measure == null)
+            double a;
+            double b;
+            int frames;
+            if (!CurrentSize(out a, out b, out frames))
             {
                 _status.Text = "Nothing to accept yet.";
                 return;
             }
 
-            double a;
-            double b;
-            _measure.PlanSize(_corners, out a, out b);
             double shown = _component.DisplayNext();
             _component.AcceptMeasurement(a, b);
             _status.Text = "Accepted scrap " + shown.ToString("0") + ". The bank takes it on Add.";
@@ -1249,7 +2258,25 @@ namespace SpruceBeetle.Create
 
             VideoCaptureDevice camera = _camera;
             _camera = null;
-            _tuneOnNextFrame = false;
+            _autoPhase = 0;
+            _steadyRunning = false;
+            _steadyPending = false;
+            _lensMode = false;
+            _calibrator = null;
+            if (_lensButton != null)
+            {
+                _lensButton.Text = "Lens";
+                _lensButton.Enabled = true;
+            }
+
+            _locked = false;
+            if (_lockButton != null)
+                _lockButton.Text = "Lock";
+
+            LensModel lens = _lens;
+            _lens = null;
+            if (lens != null)
+                lens.Dispose();
             if (camera == null)
                 return _stopping;
 

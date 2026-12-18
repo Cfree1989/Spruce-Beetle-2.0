@@ -29,6 +29,17 @@ namespace SpruceBeetle.Create
         public static bool Find(Bitmap source, out double[][] mappings, out PointF[][] quads, out int[] markerIds,
             out double fit, out string error)
         {
+            bool onMat;
+            return Find(source, out mappings, out quads, out markerIds, out fit, out onMat, out error);
+        }
+
+
+        // onMat is true when the mapping came from the printed mat layout (markers at known places), which
+        // sets the scale from the whole 27.5 x 17.5 in span instead of each 2 in square.
+        public static bool Find(Bitmap source, out double[][] mappings, out PointF[][] quads, out int[] markerIds,
+            out double fit, out bool onMat, out string error)
+        {
+            onMat = false;
             mappings = null;
             quads = null;
             markerIds = null;
@@ -116,6 +127,16 @@ namespace SpruceBeetle.Create
                         quads = foundQuads.ToArray();
                         markerIds = foundIds.ToArray();
 
+                        double layoutFit;
+                        double[] layout = LayoutMapping(quads, markerIds, out layoutFit);
+                        if (layout != null)
+                        {
+                            mappings = new[] { layout };
+                            fit = layoutFit;
+                            onMat = true;
+                            return true;
+                        }
+
                         // Each marker alone stretches its own 2 in square across the whole board, so small corner
                         // errors become large ones at the far end.
                         double[] joint = JointMapping(quads, found, out fit);
@@ -140,6 +161,58 @@ namespace SpruceBeetle.Create
                 error = inner.GetType().Name + ": " + inner.Message;
                 return false;
             }
+        }
+
+
+        // Markers IDs 0 to 3 sit at known places on the printed 30 x 20 in mat, so every corner has a known
+        // spot in inches. Fitting one mapping to all of them ties the scale to the full span between markers.
+        // Needs two mat markers. Returns null when the corners miss their printed spots by more than
+        // 0.15 in on average (loose markers, not the mat, or a misread).
+        static double[] LayoutMapping(PointF[][] quads, int[] ids, out double fit)
+        {
+            fit = 0;
+            List<Point2d> from = new List<Point2d>();
+            List<Point2d> to = new List<Point2d>();
+            int count = 0;
+            for (int m = 0; m < quads.Length; m++)
+            {
+                Point3f[] world = MatCorners(ids[m]);
+                if (world == null)
+                    continue;
+                count++;
+                for (int k = 0; k < 4; k++)
+                {
+                    from.Add(new Point2d(quads[m][k].X, quads[m][k].Y));
+                    to.Add(new Point2d(world[k].X, world[k].Y));
+                }
+            }
+
+            if (count < 2)
+                return null;
+
+            double[] h = new double[9];
+            using (Mat found = Cv2.FindHomography(from, to, 0))
+            {
+                if (found == null || found.Empty())
+                    return null;
+                for (int r = 0; r < 3; r++)
+                {
+                    for (int c = 0; c < 3; c++)
+                        h[r * 3 + c] = found.Get<double>(r, c);
+                }
+            }
+
+            double sum = 0;
+            for (int i = 0; i < from.Count; i++)
+            {
+                PointF mapped = Map(h, new PointF((float)from[i].X, (float)from[i].Y));
+                double dx = mapped.X - to[i].X;
+                double dy = mapped.Y - to[i].Y;
+                sum += dx * dx + dy * dy;
+            }
+
+            fit = Math.Sqrt(sum / from.Count);
+            return fit <= 0.15 ? h : null;
         }
 
 
@@ -244,9 +317,16 @@ namespace SpruceBeetle.Create
 
         // Camera height above the mat, in inches. The four printed markers sit at known places on the
         // 30 x 20 in sheet, so SolvePnP can recover the camera pose. Height is along the mat normal.
-        // Focal length uses the C920 horizontal field of view; other overhead webcams are close enough
-        // for this correction. Returns 0 when the pose cannot be solved.
+        // Focal length uses the C920 horizontal field of view unless the lens was calibrated (intrinsics fx, fy,
+        // cx, cy for the undistorted frame); other overhead webcams are close enough for this correction.
+        // Returns 0 when the pose cannot be solved.
         public static double CameraHeightInches(Bitmap source, int[] markerIds, PointF[][] quads)
+        {
+            return CameraHeightInches(source, markerIds, quads, null);
+        }
+
+
+        public static double CameraHeightInches(Bitmap source, int[] markerIds, PointF[][] quads, double[] intrinsics)
         {
             if (source == null || markerIds == null || quads == null || markerIds.Length == 0
                 || markerIds.Length != quads.Length)
@@ -274,6 +354,15 @@ namespace SpruceBeetle.Create
                 double hfov = 70.42 * Math.PI / 180.0;
                 double fx = (source.Width / 2.0) / Math.Tan(hfov / 2.0);
                 double fy = fx;
+                double cx = source.Width / 2.0;
+                double cy = source.Height / 2.0;
+                if (intrinsics != null && intrinsics.Length == 4)
+                {
+                    fx = intrinsics[0];
+                    fy = intrinsics[1];
+                    cx = intrinsics[2];
+                    cy = intrinsics[3];
+                }
                 Mat camera = new Mat(3, 3, MatType.CV_64FC1);
                 Mat dist = new Mat(1, 5, MatType.CV_64FC1, Scalar.All(0));
                 Mat rvec = new Mat();
@@ -283,10 +372,10 @@ namespace SpruceBeetle.Create
                 {
                     camera.Set<double>(0, 0, fx);
                     camera.Set<double>(0, 1, 0);
-                    camera.Set<double>(0, 2, source.Width / 2.0);
+                    camera.Set<double>(0, 2, cx);
                     camera.Set<double>(1, 0, 0);
                     camera.Set<double>(1, 1, fy);
-                    camera.Set<double>(1, 2, source.Height / 2.0);
+                    camera.Set<double>(1, 2, cy);
                     camera.Set<double>(2, 0, 0);
                     camera.Set<double>(2, 1, 0);
                     camera.Set<double>(2, 2, 1);
@@ -484,7 +573,7 @@ namespace SpruceBeetle.Create
         static string _preloadError;
 
         // Rhino does not always look next to the plugin for native files, so load OpenCvSharpExtern.dll by full path.
-        static string PreloadNative()
+        internal static string PreloadNative()
         {
             if (_preloaded)
                 return _preloadError;
@@ -673,6 +762,155 @@ namespace SpruceBeetle.Create
             {
                 fitted = 0;
                 return original;
+            }
+        }
+
+
+        // The rough box comes from a mask about 700 px wide, so each side can sit a mask pixel (about 3 photo
+        // pixels at 1920) off the board. Walk across every side on the full photo and find where
+        // orange (red minus blue) crosses halfway between board and paper. Orange ignores grey shadow and counts
+        // bark as board. Each side moves, parallel, to the 95th percentile of its crossings: the board's widest
+        // extent without one stray pixel deciding it. Sides stay parallel, so the box stays a rectangle.
+        // Reach is how far either side of the current side to look, in photo pixels.
+        public static PointF[] RefineEnvelope(Bitmap source, PointF[] box, double reach, out int refined)
+        {
+            refined = 0;
+            if (source == null || box == null || box.Length != 4)
+                return box;
+
+            try
+            {
+                double margin = reach + 6;
+                double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    left = Math.Min(left, box[i].X);
+                    top = Math.Min(top, box[i].Y);
+                    right = Math.Max(right, box[i].X);
+                    bottom = Math.Max(bottom, box[i].Y);
+                }
+
+                int ox = Math.Max(0, (int)Math.Floor(left - margin));
+                int oy = Math.Max(0, (int)Math.Floor(top - margin));
+                int w = Math.Min(source.Width, (int)Math.Ceiling(right + margin)) - ox;
+                int h = Math.Min(source.Height, (int)Math.Ceiling(bottom + margin)) - oy;
+                if (w < 4 || h < 4)
+                    return box;
+                byte[] gray;
+                byte[] yellow;
+                ColourRegion(source, new Rectangle(ox, oy, w, h), out gray, out yellow);
+
+                PointF[] local = new PointF[4];
+                double cx = 0;
+                double cy = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    local[i] = new PointF(box[i].X - ox, box[i].Y - oy);
+                    cx += local[i].X / 4.0;
+                    cy += local[i].Y / 4.0;
+                }
+
+                const double Step = 0.5;
+                int count = (int)(2 * reach / Step) + 1;
+                double[][] lines = new double[4][];
+                for (int s = 0; s < 4; s++)
+                {
+                    PointF a = local[s];
+                    PointF b = local[(s + 1) % 4];
+                    double dx = b.X - a.X;
+                    double dy = b.Y - a.Y;
+                    double length = Math.Sqrt(dx * dx + dy * dy);
+                    lines[s] = new double[] { a.X, a.Y, dx, dy };
+                    if (length < 10)
+                        continue;
+
+                    double tx = dx / length;
+                    double ty = dy / length;
+                    double nx = -ty;
+                    double ny = tx;
+                    if ((0.5 * (a.X + b.X) - cx) * nx + (0.5 * (a.Y + b.Y) - cy) * ny < 0)
+                    {
+                        nx = -nx;
+                        ny = -ny;
+                    }
+
+                    int samples = Math.Max(30, Math.Min(400, (int)(length / 3)));
+                    List<double> crossings = new List<double>();
+                    double[] profile = new double[count];
+                    for (int k = 0; k < samples; k++)
+                    {
+                        double t = 0.03 + 0.94 * k / (samples - 1);
+                        double px = a.X + t * dx;
+                        double py = a.Y + t * dy;
+                        bool inside = true;
+                        for (int i = 0; i < count && inside; i++)
+                        {
+                            double o = -reach + Step * i;
+                            double sum = 0;
+                            for (int j = -1; j <= 1; j++)
+                            {
+                                double v = Sample(yellow, w, h, px + nx * o + tx * j, py + ny * o + ty * j);
+                                if (v < 0)
+                                {
+                                    inside = false;
+                                    break;
+                                }
+                                sum += v - 128;
+                            }
+
+                            profile[i] = sum / 3.0;
+                        }
+
+                        if (!inside)
+                            continue;
+
+                        double board = Mean(profile, 0, 3);
+                        double paper = Mean(profile, count - 4, count - 1);
+                        if (board - paper < 20)
+                            continue;
+                        double level = 0.5 * (board + paper);
+                        // Outermost crossing: walk in from the paper end to the first board-coloured sample.
+                        for (int i = count - 2; i >= 1; i--)
+                        {
+                            if (profile[i] < level)
+                                continue;
+                            double frac = (profile[i] - level) / Math.Max(1e-9, profile[i] - profile[i + 1]);
+                            crossings.Add(-reach + Step * (i + Math.Max(0, Math.Min(1, frac))));
+                            break;
+                        }
+                    }
+
+                    if (crossings.Count < 0.3 * samples)
+                        continue;
+
+                    crossings.Sort();
+                    double shift = crossings[(int)(0.95 * (crossings.Count - 1))];
+                    lines[s] = new double[] { a.X + nx * shift, a.Y + ny * shift, dx, dy };
+                    refined++;
+                }
+
+                if (refined == 0)
+                    return box;
+
+                PointF[] corners = new PointF[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    PointF meet;
+                    if (!Intersect(lines[(i + 3) % 4], lines[i], out meet))
+                    {
+                        refined = 0;
+                        return box;
+                    }
+
+                    corners[i] = new PointF(meet.X + ox, meet.Y + oy);
+                }
+
+                return corners;
+            }
+            catch (Exception)
+            {
+                refined = 0;
+                return box;
             }
         }
 

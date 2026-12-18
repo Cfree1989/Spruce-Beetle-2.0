@@ -50,6 +50,131 @@ Related guides already in the repo:
 
 ## Log
 
+### 2026-12-18 — fix: Refuse implausible lens calibrations (second live calibration warped every frame)
+
+- **Motivation:** User: "after all this calibration the detection lines just keep on moving constantly." Screenshot: straightened frame visibly warped (mat edges bowed, picture pulled into the middle); outline on the left ~60 % of a pale board; readout 3.59 × 16.35 in; status `camera 64.8 in up`, `Steady: kept exposure -8`.
+- **Diagnosis:**
+  - Second live calibration (2:52 PM, 13 views) had RMS **0.87 px** (passes a fit-only check) but fx **3284** / fy 3291 (C920 at 1080p ≈ 1360 from 70.42° HFOV), k2 **−12.2**, k3 **+89.3**. Same signature as the synthetic flat-views run (fx ≈ 19,000): with too little tilt the focal length is unobservable and the radial terms absorb it. The wrong focal length also drove the camera-height solve to 64.8 in, so the top-face scale was wrong.
+  - Separately the board's right part was pale and glossy under the lamp, so the wood mask split it at a different place frame to frame (the jumping outline).
+  - The tape check logged at 3:03 PM (3.64 × 13.42 vs 3.48 × 12.875) was taken through this model with Thickness 0.125 in; not usable as accuracy evidence.
+- **Action:** Calibration file renamed to `lens-137bf10a-1920x1080.rejected-1452.txt` (kept, not loaded).
+- **Files:** `Create/LensModel.cs`, `Create/Measure_GH.cs`
+- **Before → after:** Any solved model was saved and applied → `LensModel.Implausible` refuses models with RMS > 1 px, fx or fy outside 0.75–1.35 × the 70.42° nominal, fx/fy more than 5 % apart, or straightening that moves a frame corner more than 6 % of the width. Applied when solving and when loading a saved file. Calibrator also counts tilted views (log side ratio > 0.12) and needs 5 before solving; status shows views and tilted views.
+- **Result / observation:** Synthetic tilted set (15 views, 5 tilted) accepted, fx 1358. Both live calibrations refused: 2:52 "Focal length 3284 px is not plausible (about 1360)"; 2:46 "Fit 1.79 px is worse than 1 px". Compiles to `obj` / `Compiled`; Rhino locked `bin`.
+- **Follow-ups:** Lens correction is optional; the uncorrected reading was within 0.065 in on the bark board. Recalibrate only with a rigid board and deliberate ~30° tilts. Fix the lamp glare on pale boards, then Lock. Consider deleting the 3:03 check row.
+
+### 2026-12-18 — feature: Lock button holds the picture settings
+
+- **Motivation:** User: "sometimes the lighting gets perfect but then it changes. can i have a button that stops it from changing?" The changes come from Measure itself: Auto on every camera open, and the steadiness search re-tuning when readings spread.
+- **Files:** `Create/CameraTune.cs` (`Held`, `ReadHeld`, `ApplyHeld`, `LoadHeld`, `SaveHeld`), `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** No way to freeze a good look across re-tunes or sessions → **Lock** reads exposure, brightness, white balance and focus from the camera (gain from Measure's own last write, since C920 gain reads back wrong below 64), saves them per camera to `%APPDATA%\SpruceBeetle\measure-lock.txt`, stops Auto and the steadiness search, and disables the sliders. On camera open a held look is applied (again after 1.5 s, because the C920 was seen to fall back to auto exposure when a stream starts) instead of running Auto. **Unlock** or **Auto** removes the hold.
+- **Same session:** First live lens calibration: 20 views, RMS **1.79 px**, fx 1559 / fy 1554 (C920 at 1080p expected ~1360–1430), k1 0.173, k2 −0.955, k3 1.736, tangential p1 −0.0065, p2 −0.0072. Judged unreliable (large opposing radial terms and non-zero tangential terms point to blurred, defocused or non-flat views). Deleted at the user's request; Measure runs uncorrected until a recalibration.
+- **Result / observation:** Builds to `bin` and `Compiled`. Not yet run live.
+- **Follow-ups:** Consider refusing to save lens calibrations above ~1 px RMS. Recalibrate with the sheet on rigid board, near mat height, pausing at each pose.
+
+### 2026-12-18 — feature: Measure size-accuracy tools: per-board thickness, tape checks, lens calibration, full-resolution outline
+
+- **Motivation:** User: "size is most important by far." Suggestions ranked from this session's findings and sources (reference-part correction, [arXiv 2508.03721](https://arxiv.org/abs/2508.03721); gauge R&R practice, [Kyptec](https://www.kyptec-automation.com/blogs/posts/machine-vision-gauge-rr); learned/standard lens correction, [PRISM 2019](https://duongnhatthang.github.io/pdfs/PRISM19.pdf)). User chose four: thickness field, tape-check log, lens calibration, full-resolution outline. Learned correction from checks deferred until checks exist. No-code steps suggested alongside: reference test of 6–10 known pieces at several mat positions, and checking the printed mat with a steel rule (marker outer corners 29.50 × 19.50 in).
+- **Files:** `Create/Measure_GH.cs`, `Create/LensModel.cs` (new), `Create/MeasureCheckLog.cs` (new), `Create/MarkerScale.cs` (`RefineEnvelope`, `CameraHeightInches` with intrinsics, `PreloadNative` internal), `Create/BoardMeasure.cs` (`FromBitmap` with intrinsics, `SharpenedSides`), `Shop/LensCheckerboard/lens_checkerboard_letter.pdf` and `.png` (new: 10 × 7 squares of 1.00 in, 9 × 6 inner corners, 300 dpi letter), `Documentation/Component-Reference.md`
+- **Before → after:**
+  - **Thickness:** component input only, shown as text → numeric field in the window (3 decimals, 1/16 steps). Overrides the input for measuring and Accept; a changed input takes over again. Changing it clears the median history and re-measures. Sensitivity at ~27.3 in camera height: 0.1 in thickness error ≈ 0.37 % size error.
+  - **Check:** none → dialog for tape width and length (parses `5 3/8`, `5-3/8`, `28 5/8"`, `5.375 in`); appends a row to `%APPDATA%\SpruceBeetle\measure-checks.csv` (reading, tape, error, thickness, exposure, gain, brightness, camera height, markers, fitted edges, sharpened sides, lens corrected, board centre on mat, angle, readings in median, spread) and shows running bias and RMS for width and length.
+  - **Lens:** none → `LensModel.Calibrator` collects 9 × 6 checkerboard views (fast detection on a 960 px copy, sub-pixel corners at full size; a view is kept only if moved > 8 % of frame width, resized > 10 %, or tilted differently by > 0.06 in log side ratio), solves `Cv2.CalibrateCamera` at 20 views or on Finish with ≥ 8, saves per camera moniker and frame size. Every camera frame is then remapped on the camera thread (`GetOptimalNewCameraMatrix` alpha 1, so no picture is cropped), and the straightened camera matrix replaces the 70.42° FOV guess in the camera-height solve. Photos opened from file are not remapped.
+  - **Outline:** rough box (700 px mask, plus guarded edge fit) was final → `RefineEnvelope` walks every side on the full photo: orange profile (R − B) ±reach (1.5 mask px + 3, min 6 px) at 0.5 px steps, averaged over 3 px along the side; station kept when board is ≥ 20 more orange than background; outermost half-level crossing; side moved parallel to the 95th percentile of crossings (needs 30 % of stations). Runs on every frame (self-limits where colour contrast is low).
+- **Result / observation:**
+  - Outline: the saved 1920 × 1080 frame of the 5 3/8 × 28 5/8 bark-edge board: 5.47 × 28.58 → **5.44 × 28.59 in** (3 of 4 sides sharpened); same at Brightness 107: 5.45 × 28.59. Direct pixel measurement of that frame's wood: max 5.45 in. Remaining +0.065 in vs tape is now inside the image itself (lens, mat print scale, or tape reading), not the outline.
+  - Lens: synthetic test (18 renders of the checkerboard at 28 in through K fx 1360, cx 965, cy 538, k1 0.12, k2 −0.25, k3 0.10, tilted ±0.5 rad): first run with near-flat views gave fx ≈ 19,000 (focal length unobservable without tilt). With tilted views: fx 1358.0 / fy 1358.2, cx 966.0, cy 535.8, k1 0.116, k2 −0.224, RMS 0.18 px from 15 kept views. View filter initially rejected same-place tilted views; tilt check added.
+  - Inch parser: `5 3/8` 5.375, `5-3/8` 5.375, `28 5/8"` 28.625, `3/8` 0.375, `5.375 in` 5.375, `11 1/16` 11.0625; `abc` and `5 3/0` rejected.
+  - Builds to `bin` and `Compiled`. Window features not yet run live.
+- **Follow-ups:** Live: calibrate the C920 lens (20 views), then re-measure the bark board and do tape checks on 6–10 pieces spread over the mat. Check the mat print with a steel rule. Once ~10 checks exist, decide whether a learned correction is needed (and what it should depend on: position, edge type, thickness).
+
+### 2026-12-18 — fix: Edge fit may only tighten the rough box into a rectangle
+
+- **Motivation:** Live reading **5.57 × 28.67 in** (`3 of 4 edges fitted`, median of 3, ±0.00) for a pine board with a bark edge and an angled end, taped at **5 3/8 × 28 5/8 in**. User confirmed the tape width is the maximum across, bark included.
+- **Diagnosis (full 1920 × 1080 frame captured with Measure closed; plugin's `BoardMeasure.FromBitmap` and `MarkerScale.FitEdges` called by reflection; exposure −8, gain 0):**
+  - Wood pixels mapped through the mat layout with the top-face scale: width **5.38–5.45 in** across 14 stations (median 5.42, max 5.45).
+  - `FromBitmap` on that frame: **5.47 × 28.58 in**, `0 of 4 edges fitted` (rough box only). Same at Brightness 107.
+  - `FitEdges` with the narrow search (non-mat path, 11 px): all sides fitted but a corner moved past 3 × search, so the whole fit was discarded. With the wide mat search (33 px): "fitted 4", but the left end jumped ~49 px outward (≈ 1 in) and the angled right end skewed the bottom-right corner.
+  - Conclusion: the rough box (min-area rectangle of the board mask) already matches the board's widest extent; the fitting step, on an angled end or bark edge, locks onto the wrong step and pushed the live reading ~0.1 in wider.
+  - Separate finding: a camera stream started by another program reverted the C920 to auto exposure (frame fully blown at "−8" set before start); setting exposure after the stream starts held. Measure already sets it after start.
+- **Files:** `Create/BoardMeasure.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Any FitEdges result with ≥ 1 fitted side replaced the rough box → kept only if no side grows past rough × 1.005 + 2 px and every corner stays within 2° of square; otherwise the rough box is used and the status reports 0 fitted.
+- **Result / observation:** Guard rejects both wide-search fits from the frame and accepts a 2 px inward fit. That frame reads 5.47 × 28.58 in (tape 5.375 × 28.625): +0.10 / −0.05 in. Live, after reload with the lamps re-arranged: **5.47 × 28.59 in, median of 10, ±0.00**; steadiness search kept exposure −7 (no bands), gain 0. User: "this lighting looks great and the size looks good too."
+- **Follow-ups:** Re-measure the same board live. Remaining +0.05–0.1 in on width matches the mask including the soft transition pixels at the bark edge; consider a full-resolution mask edge before the min-area rectangle if more is needed.
+
+### 2026-12-18 — feature: Measure tunes the camera by how steady the readings are
+
+- **Motivation:** User, after the exposure search: "much much better"; asked whether detection and adjustment could talk to each other, so a jumpy reading drives further adjustment until it is steady, and asked for research.
+- **Sources:** Task-driven exposure control picks exposure by what the vision task gets out of the image rather than brightness: Shim et al., *Gradient-based Camera Exposure Control for Outdoor Mobile Platforms* (IEEE TCSVT 2018, [arXiv 1708.07338](https://arxiv.org/abs/1708.07338)), maximising gradient information; Zhang, Forster, Scaramuzza, *Active Exposure Control for Robust Visual Odometry in HDR Environments* (ICRA 2017, [pdf](https://www.ifi.uzh.ch/dam/jcr:cc5c71f1-3491-4c7e-9490-bb16278aa75e/ICRA17_Zhang_updated.pdf)), percentile-of-gradient metric. Metrology practice judges a setup by repeated measurements of a stationary part (gauge R&R; [Kyptec](https://www.kyptec-automation.com/blogs/posts/machine-vision-gauge-rr)), wants edge contrast without clipping at the edge ([Quality Magazine](https://www.qualitymag.com/articles/98336-tips-on-making-precision-measurements-with-machine-vision-part-2)), and treats auto-tuning as a setup aid with settings fixed during acquisition ([Lumaspec](https://lumaspecvision.com/blogs/learn/lock-exposure-gain-and-focus-for-repeatable-machine-vision)).
+- **Design choice:** Use the measurement's own repeatability as the score (closest to the thesis task: board size), not an image-gradient proxy. Search as a setup step, then hold settings, per the metrology sources; re-run only when an unmoved board's readings spread out.
+- **Files:** `Create/Measure_GH.cs`, `Create/BoardMeasure.cs` (`FittedEdges`), `Documentation/Component-Reference.md`
+- **Before → after:**
+  - New steadiness search after Auto, once a board is in view. Candidates: Auto's exposure/gain, exposure ±1 (within −11…−5), and gain ×0.5 and ×1.5 (+8) when gain > 0. Each: set, wait 0.7 s, take 8 readings. Score = robust σ (1.4826 × MAD) of short side + of long side + 0.5 × missed share + 0.02 × unfitted edges per reading + clipped share when above 5 %. Keep the lowest; hold it.
+  - Re-trigger: 10 readings of the same board with robust σ (worse side) > 0.05 in and > 2 × the spread the last search reached; 30 s cooldown. Slider moves stop all tuning until **Auto**.
+  - Status line split: board reading on the first line, camera tuning on a second line (before, each measurement overwrote Auto's result within 250 ms). Readout adds `±` spread.
+- **Result / observation:** Compiles (Rhino locked `bin`; `Compiled` updated). Not yet run live. Limitation: a setting can be steady and still biased (e.g. clipped mat consistently stretching an edge); steadiness does not replace the lighting fix.
+- **Follow-ups:** Live check with a still board: watch the second status line step through candidates, then the `±` value. Log chosen settings and spread with diffused vs. direct lamps.
+
+### 2026-12-18 — feature: Measure runs its own exposure search on the mat
+
+- **Motivation:** User asked for Measure to auto-adjust, using settings found online or on GitHub.
+- **Sources:** OpenCV forum (C920e via OpenCvSharp, settings drifting): "if you want reproducible results, you should aim to disable auto-anything" ([thread](https://forum.opencv.org/t/c-wpf-opencvsharp4-obtaining-all-camera-initial-settings/17806)). C920 v4l2 setups lock exposure, white balance and focus, with gain low and brightness/contrast/saturation at 128 ([jwhendy gist](https://gist.github.com/jwhendy/12bf558011fe5ff58bd5849954e84af4), [BrodieRobertson fixcam](https://github.com/BrodieRobertson/scripts/blob/master/fixcam)). Software exposure loops meter highlights rather than the mean, e.g. the p90–p95 band in [openmantaclaus camera_control.py](https://github.com/kushagra77/openmantaclaus/blob/main/src/cv/cv/utils/camera_control.py).
+- **Files:** `Create/CameraTune.cs` (saved-settings file, settle-and-lock and auto exposure removed; `StartSearch`, `LockColor`, `SetGain`, `ExposureStep` added), `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Camera auto exposure settled for 1.5 s then froze (or a saved exposure/brightness was applied) → camera auto modes off. Start: brightness/contrast/saturation to defaults, exposure −7, gain 0, white balance and focus on auto for 1.5 s then locked. Then Measure meters the middle 60 % of the frame (every 6th pixel): 95th-percentile luminance and share of pixels with any channel ≥ 250. Each step waits 0.5 s. Clipped (> 1 %) or above 240: gain down, then shorter exposure (−7 first; −8 to −11 only if still clipped). Below 200: longer exposure (to −5) when doubling stays ≤ 240, else gain up. Up to 16 steps. Status reports the settings, mat level, clip share, and says when the light is too strong at −11 or too weak at full gain. New **Auto** button reruns it; slider moves stop it (manual for the session). `%APPDATA%\SpruceBeetle\measure-camera.txt` no longer used.
+- **Result / observation (live C920, current shop lamps, Rhino closed, harness calling the built `ExposureStep`):** −7: mat 254, 88.1 % clipped → −8: 87.0 % → −9: 53.5 % → −10: 29.0 % → −11: mat 237, 9.2 % clipped → TooBright. First build stopped at −9 (52 % clipped), so the floor was moved to the camera's −11. The lamps are too strong for the C920 even at 1/2048 s; the search now says so instead of silently clipping.
+- **Follow-ups:** Diffuse or bounce the clamp lamps and rerun Auto; expect it to settle at −7 or longer with no bands. Then re-measure the 3.48 × 11.06 board.
+
+### 2026-12-18 — fix: Measure locks white balance and focus; readout is a 10-frame median
+
+- **Motivation:** User: "why its so jumpy and constantly off". Listed causes (auto white balance still on, flicker bands below −7, per-frame readout with no smoothing; clipping, lamp glare, uncorrected lens distortion, Thickness for bias). User chose two code fixes: lock white balance and focus, and a median readout.
+- **Files:** `Create/CameraTune.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:**
+  - Camera start set white balance and focus to auto with exposure; only exposure was frozen, and only when nothing was saved → white balance (VideoProcAmp 7) and focus (CameraControl 6) run auto for the 1.5 s settle, then freeze at their settled values every time. With a saved exposure the settle freezes colour only. Moving the Exposure slider during the settle keeps the user's exposure but still freezes colour (the Brightness slider no longer cancels the settle).
+  - Readout and Accept used the latest frame's corners → median of up to 10 recent live readings (short and long side separately) for the same source. History resets on Detect, click, new camera or photo, or when a reading differs from the median by more than 0.75 in (new board). Dragged corners bypass the median. Readout shows `(median of N)`.
+- **Result / observation:** Builds to `bin` and `Compiled`. Not yet run live. Bias sources (clipping, glare, lens) are unchanged by this.
+- **Follow-ups:** Watch the readout spread with lamps diffused; compare median against the 3.48 × 11.06 board.
+
+### 2026-12-18 — fix: Slider buttons placed on open; glare traced as the length error
+
+- **Motivation:** User: − / + buttons hidden or under the "Exposure" label until the window was resized. Reading **3.31 × 12.02 in** for the 3.48 × 11 1/16 board; status `4 markers on the mat layout, off by 0.034 in ... 3 of 4 edges fitted ... Top face, camera 27.3 in up`. User taped 28 in from the camera face to the mat.
+- **Files:** `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Slider row laid out only on bar `Resize` → same layout also runs on form `Load`.
+- **Observation, height:** 27.3 vs 28 in changes the top-face factor from 0.9451 to 0.9464 (0.14 %, about 0.016 in on 11 in). Not the cause. PnP finds the lens's optical centre, which sits behind the camera face.
+- **Observation, length (screenshot analysis, mat-layout mapping, 28 in correction):** Along the board's mid rows, warmth (R − B) is 85–110 to about pixel 644, then 45–57 across a yellow lamp hot spot on the mat to about 665. The outline ran into that spot. Wood start 358 → end ~645 gives about **11.08 in** against 11.06 taped. Red reads 196–200 on both wood and mat (clipped at Exposure −9, Brightness 48), and pale grain mid-board also reads R − B 45, so colour alone cannot split this pine from the hot spot.
+- **Correction to earlier advice:** Brightness is applied after the sensor; it darkens the preview but does not undo clipping. Docs now say to dim, move or diffuse the lamps.
+- **Follow-ups:** Re-shoot with lamps bounced or diffused and Exposure −7, Brightness near 128, check red is below clipping on the mat. If glare persists, consider ending the mat outline at the strongest warmth step (≈ 99 → 57 here) rather than the colour mask.
+
+### 2026-12-18 — feature: − / + step buttons on the Measure sliders
+
+- **Motivation:** User asked for plus and minus buttons for fine-tuning the Exposure and Brightness sliders.
+- **Files:** `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Sliders could only be dragged → a − button left and a + button right of each slider move it one step (exposure one stop, brightness one unit) and go through the same label, 200 ms debounce, camera write and save as a drag. Layout recomputed on resize so the buttons stay beside their sliders.
+- **Result / observation:** Builds to `bin` and `Compiled`. Not yet seen in the live window.
+- **Follow-ups:** If one brightness unit is too fine, raise the step.
+
+### 2026-12-18 — fix: Measure darkens with Brightness, holds gain at its floor
+
+- **Motivation:** User: "gain is acting weird. i lower it and it gets brighter so i make it higher and it gets even brighter than before."
+- **Diagnosis (live C920, Rhino closed, 1920 × 1080 @ 30, mean frame brightness 0–255 sampled every 8th pixel):**
+  - Gain readback is wrong below 64: set 0 → reads 109, 16 → 173, 32 → 237, 48 → 255; 64 and up read back as set. `HRESULT` was 0 every time.
+  - Exposure −7 gain sweep 0 → 255: mean 238 → 254 (white mat near clipping across the range).
+  - Exposure −8: set 0 (read 109) → 215, set 64 (read 255) → 242.
+  - Brightness at exposure −7, gain 0: 128 → 238, 112 → 230, 96 → 218, 80 → 205, 64 → 191, 48 → 178; reads back as set.
+  - Measure read gain back into the slider, and the settle-lock froze gain by reading it and writing the same number back, so a low gain could come back as a high one. Saved file held exposure −8, gain 169.
+- **Files:** `Create/CameraTune.cs`, `Create/Measure_GH.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Exposure + **Gain** sliders → Exposure + **Brightness** sliders (VideoProcAmp 0). Gain is set to its minimum on saved-apply and on settle-lock; no gain readback is written back. Settle-lock still holds exposure at −7 or longer. Saved line format adds a fourth column `brightness`; older three-column (gain) lines are ignored.
+- **Result / observation:** Builds to `bin` and `Compiled` (includes the mat-layout mapping fix below). Not yet run in the Measure window.
+- **Follow-ups:** In Measure, Exposure −7 and lower Brightness until the mat is just under white and the board shows grain; then re-measure the 3.48 × 11.06 board.
+
+### 2026-12-18 — fix: Measure maps the photo with the mat's known marker layout
+
+- **Motivation:** Live reading **2.86 × 9.82 in** for a board taped at **3.48 × 11 1/16 in**; camera taped at 28 in. Status: `4 markers disagree, so each was used alone ... Top face, camera 27.3 in up. White mat.` Camera height estimate matched the tape; the outline sat on the board.
+- **Diagnosis:** The joint mapping only knew each marker is a 2 in square; marker places relative to each other were left free. When that fit exceeded 0.1 in, the code used each marker alone, extrapolating a 2 in square across an 11 in board (both sides read small, by different amounts). The mat layout was already coded for the camera-height estimate (`MatCorners`) but not used for mapping. Offline test on the user's screenshot (Python OpenCV, same dictionary): all four markers fit the printed 30 × 20 layout at **0.038 in rms** (0.066 max), so the mat was flat; mapping the green box through that layout gave **3.63 × 11.33 in** after the 28 in top-face correction. The remaining ~0.15 / 0.27 in is at least partly the screenshot's scale (about 25 px per inch, outline drawn a couple of pixels outside the board).
+- **Files:** `Create/MarkerScale.cs`, `Create/BoardMeasure.cs`, `Documentation/Component-Reference.md`
+- **Before → after:** Mapping order: shared 2 in-square fit → per-marker fallback. Now: mat layout first (homography from every corner of markers 0–3 to its printed spot; needs 2+ markers; accepted when rms ≤ 0.15 in) → shared 2 in-square fit → per-marker. Status reads `N markers on the mat layout, off by X in.`
+- **Result / observation:** Compiles to `obj` / `Compiled`; Rhino locked `bin`. Not yet run live. Same frame was at Exposure −9 (bands), gain 109.
+- **Follow-ups:** Reload, re-measure the 3.48 × 11.06 board at full camera resolution; expect the status to say "on the mat layout". If a steady few percent remains, check C920 lens distortion near the frame edges and the board-top height scale.
+
 ### 2026-12-15 — fix: Reopened Measure stuck at "Opening…"; camera reset to defaults
 
 - **Motivation:** After the off-thread build, user closed Measure and reopened it: black preview. User also asked to set every camera setting back to default.
